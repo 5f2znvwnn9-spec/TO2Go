@@ -31,3 +31,11 @@ Dossiers de vol, manuels, cartes ou tout document de la compagnie. Ils restent s
 ## Licences
 
 PDF.js (Mozilla, Apache 2.0) dans `vendor/`.
+
+## Publier une nouvelle version
+
+Changer le numéro partout (imports `?v=`, `sw.js`, `APP_VERSION`, en-tête) en une commande :
+
+```sh
+OLD=0.6.0 NEW=0.6.1; grep -rl "$OLD" --include=*.js --include=*.html . | xargs sed -i "s/$OLD/$NEW/g"
+```

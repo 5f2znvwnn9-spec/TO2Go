@@ -113,3 +113,4 @@ details pre { white-space:pre-wrap; font:12px/1.35 ui-monospace, Menlo, monospac
 .wxh { display:flex; flex-wrap:wrap; gap:2px 8px; align-items:baseline; }
 .wxr { margin-left:auto; font-size:13px; }
 .wxc .mono { margin-top:2px; }
+#resetBtn { border:0; border-radius:8px; padding:8px 12px; background:var(--warn); color:#fff; font-size:14px; }

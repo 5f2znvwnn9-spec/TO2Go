@@ -1,7 +1,7 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js';
+import * as AB from './aviobook.js?v=0.6.0';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.6.0';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -23,7 +23,8 @@ export const tzOf = (icao) => TZ[icao?.slice(0, 2)] || null;
 export function utcOffset(icao, ts) {
   const tz = tzOf(icao);
   if (!tz) return null;
-  const s = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(new Date(ts)).find((p) => p.type === 'timeZoneName')?.value || '';
+  let s;
+  try { s = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(new Date(ts)).find((p) => p.type === 'timeZoneName')?.value || ''; } catch { return null; }
   const m = /GMT([+\-]\d+)?(?::(\d\d))?/.exec(s);
   return m ? (m[1] ? +m[1] : 0) + (m[2] ? Math.sign(+m[1]) * +m[2] / 60 : 0) : null;
 }
