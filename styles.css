@@ -1,19 +1,19 @@
-:root { --bg:#f4f6f9; --fg:#14202e; --card:#fff; --accent:#0e2a47; --hl:#ffaa00; --muted:#6b7785; --warn:#b3261e; }
-@media (prefers-color-scheme: dark) { :root { --bg:#0b1118; --fg:#e7edf3; --card:#16202b; --muted:#9aa7b4; } }
+:root { --bg:#f3f7f4; --fg:#14231a; --card:#fff; --brand:#5ed276; --accent:#178a45; --hl:#ffb020; --muted:#66756b; --warn:#b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0c130f; --fg:#e6efe9; --card:#17211b; --muted:#9db0a3; --accent:#5ed276; } nav button.active, .list button, #persistBtn, .tag { color:#0c130f; } }
 * { box-sizing:border-box; }
 body { margin:0; font:16px/1.45 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg);
   padding-bottom:env(safe-area-inset-bottom); }
 header { display:flex; align-items:center; justify-content:space-between; padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;
-  background:var(--accent); color:#fff; }
-header h1 { margin:0; font-size:20px; }
-.pill { font-size:12px; padding:3px 10px; border-radius:99px; background:#ffffff22; }
+  background:var(--brand); color:#fff; }
+header h1 { margin:0; font-size:22px; font-weight:800; letter-spacing:-0.5px; text-shadow:0 1px 2px #0002; }
+.pill { font-size:12px; padding:3px 10px; border-radius:99px; background:#ffffff33; color:#fff; font-weight:600; }
 .pill.off { background:var(--hl); color:#000; }
 nav { display:flex; gap:4px; padding:8px; background:var(--card); position:sticky; top:0; z-index:2; }
-nav button { flex:1; padding:10px; border:0; border-radius:8px; background:transparent; color:var(--fg); font-size:15px; }
+nav button { flex:1; padding:10px; border:0; border-radius:99px; background:transparent; color:var(--fg); font-size:15px; }
 nav button.active { background:var(--accent); color:#fff; }
 main { max-width:900px; margin:0 auto; padding:12px; }
 .tab { display:none; } .tab.active { display:block; }
-.drop { display:flex; flex-direction:column; gap:4px; padding:22px; border:2px dashed var(--muted); border-radius:12px;
+.drop { display:flex; flex-direction:column; gap:4px; padding:22px; border:2px dashed var(--brand); border-radius:12px;
   background:var(--card); text-align:center; cursor:pointer; margin-bottom:12px; }
 .drop small, .muted { color:var(--muted); font-size:14px; }
 input[type=search] { width:100%; padding:12px; font-size:16px; border-radius:10px; border:1px solid var(--muted);
