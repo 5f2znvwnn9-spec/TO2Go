@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.9';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.9';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.10';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.10';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.11.9';
+import { rwyPlan } from './rwy.js?v=0.11.10';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -254,25 +254,15 @@ function drawDynamic(P) {
 
   const dep = data.ap[leg.dep], dest = data.ap[leg.dest];
   const cd = dep && crossings(dep[0], dep[1], t0), ca = dest && crossings(dest[0], dest[1], t0 + total * MIN);
-  const events = [];
-  let prev = null;
-  for (let m = 0; m <= total; m += 1) {
-    const [la, lo] = posAt(leg, times, m);
-    const ph = phase(altitude(la, lo, t0 + m * MIN));
-    if (prev && ph !== prev) events.push(`${Z(t0 + m * MIN)} : ${prev} → ${ph}`);
-    prev = ph;
-  }
-  const [lat0, lon0] = posAt(leg, times, 0);
-  const [lat1, lon1] = posAt(leg, times, total);
+  // Soleil : lever et coucher seulement, au départ, à l'arrivée et au dégagement.
+  const alt = leg.altn && data.ap[leg.altn];
+  const cx = alt && crossings(alt[0], alt[1], t0 + total * MIN);
+  const ads = [[leg.dep, cd], [leg.dest, ca], ...(cx ? [[leg.altn, cx]] : [])];
   P.el.querySelector('.if-info').innerHTML = `
-    <table class="pt"><tbody>
-      <tr><td class="lab"><b>Soleil ${esc(leg.dep)}</b></td><td>lever ${Z(cd?.rise)} · coucher ${Z(cd?.set)} · au décollage (${Z(t0)}) : ${phase(altitude(lat0, lon0, t0))}</td></tr>
-      <tr><td class="lab"><b>Soleil ${esc(leg.dest)}</b></td><td>lever ${Z(ca?.rise)} · coucher ${Z(ca?.set)} · à l'arrivée (${Z(t0 + total * MIN)}) : ${phase(altitude(lat1, lon1, t0 + total * MIN))}</td></tr>
-      <tr><td class="lab"><b>En vol</b></td><td>${events.length ? events.map(esc).join('<br>') : 'pas de changement jour / nuit pendant le vol'}</td></tr>
-      <tr><td class="lab"><b>FIR traversées</b></td><td>${P.entries.filter((e) => e.id).map((e) => `${esc(e.id)} ${esc(e.name)} ≈ ${Z(t0 + e.min * MIN)}${P.logons[e.id] ? ' · CPDLC <b>' + esc(P.logons[e.id]) + '</b>' : ' · CPDLC ?'}`).join('<br>')}</td></tr>
-      <tr><td class="lab"><b>Terrains A320</b></td><td>${P.near.length} à moins de 100 NM de la route (points verts, météo dans la bulle) : ${esc(P.near.join(', '))}</td></tr>
-    </tbody></table>
-    ${leg.direct ? '<p class="note">Dossier de ce vol non chargé : tracé direct départ → arrivée, durée d\'après les horaires.</p>' : ''}`;
+    <table class="pt sun"><thead><tr><th></th>${ads.map(([a]) => `<th>${esc(a)}</th>`).join('')}</tr></thead><tbody>
+      <tr><td class="lab"><b>☀︎ Lever</b></td>${ads.map(([, c]) => `<td><b>${Z(c?.rise)}</b></td>`).join('')}</tr>
+      <tr><td class="lab"><b>☾ Coucher</b></td>${ads.map(([, c]) => `<td><b>${Z(c?.set)}</b></td>`).join('')}</tr>
+    </tbody></table>`;
   syncCtl(P);
 }
 

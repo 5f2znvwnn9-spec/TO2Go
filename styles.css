@@ -383,3 +383,18 @@ body:has(#library.active) main, body:has(#fiches.active) main { max-width:none; 
   .sec { font-size:15px; flex-wrap:wrap; } .sec small { font-size:11px; }
   .part { flex-wrap:wrap; }
 }
+/* 12 · FMS en pages MCDU (fond noir, libellés blancs, valeurs cyan) */
+.mcdus { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:8px; margin-bottom:8px; }
+.mcdu { background:#0b0d0c; border:3px solid #2b2f2d; border-radius:10px; padding:8px 12px 10px; font-family:ui-monospace, Menlo, "SF Mono", monospace; color:#fff; }
+.mcdu .mt { text-align:center; font-size:18px; letter-spacing:1px; margin-bottom:4px; }
+.mcdu .mr { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:4px; }
+.mcdu .mr > div { display:flex; flex-direction:column; line-height:1.15; }
+.mcdu .mr .rt { text-align:right; align-items:flex-end; }
+.mcdu small { color:#e8e8e8; font-size:12px; letter-spacing:.5px; }
+.mcdu b { color:#5fe3ff; font-size:21px; font-weight:500; letter-spacing:.5px; }
+.ppv .clb { font-size:16px; }
+@media (max-width:600px) { .mcdus { grid-template-columns:1fr; } .mcdu b { font-size:22px; } }
+.ppv .adc { font-size:20px; font-weight:900; letter-spacing:.3px; }
+table.pt.sun { max-width:560px; width:100%; } table.pt.sun th, table.pt.sun td { text-align:center; } table.pt.sun td b { font-size:20px; }
+@media (max-width:600px) { table.pt.sun, table.pt.sun tbody, table.pt.sun tr, table.pt.sun td { display:revert; width:auto !important; } table.pt.sun thead { display:table-header-group; } table.pt.sun tr { display:table-row; } table.pt.sun td, table.pt.sun th { display:table-cell; } }
+@media (max-width:600px) { table.pt.sun td b { font-size:17px; } table.pt.sun td, table.pt.sun th { padding:4px 3px; } }
