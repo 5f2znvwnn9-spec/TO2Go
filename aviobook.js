@@ -1,12 +1,12 @@
 // Lecture d'un dossier de vol AvioBook (export PDF Transavia, un leg par dossier).
-// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.9.48:15 », pages Overview,
+// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.9.68:15 », pages Overview,
 // Messages, OFP Lido, Weather et Notams classés par rôle de terrain.
 
 const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
 export const isAvioBook = (text) => /\bTO\d{3,4}[A-Z]?\s+>>\s+[A-Z]{4}\s+>>\s+[A-Z]{4}\s+>>/.test(text);
 
-// « Dec 17, 20.9.48:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
+// « Dec 17, 20.9.68:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
 export function parseDate(s) {
   const m = /\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})(?: (\d{2}):(\d{2}))?/.exec(s || '');
   if (!m) return null;
@@ -104,7 +104,7 @@ export function parseWeather(t) {
     const metar = (/METAR:\s*\n([\s\S]*?)(?=\nTAF:|$)/.exec(s.body) || [])[1];
     const taf = (/TAF:\s*\n([\s\S]*)$/.exec(s.body) || [])[1];
     const norm = (x) => (x ? x.replace(/\s+/g, ' ').trim() : null);
-    return { ...s, body: undefined, metar: norm(metar)?.replace(/^SA /, `${s.ad} `) || null, taf: norm(taf)?.replace(/^FT /, `TAF ${s.ad} `) || null };
+    return { ...s, body: undefined, metar: norm(metar)?.replace(/^SA /, `${s.ad} `) || null, taf: norm(taf)?.replace(/^FT /, `TAF ${s.ad} `).replace(/\s*OFP REV \d+.*$/, "") || null };
   });
 }
 
@@ -144,7 +144,8 @@ export function parseLido(t) {
   const z = t.slice(i, i + 6000);
   const num = (re) => { const m = re.exec(z); return m ? +m[1] : null; };
   // Route MFT/R : jusqu'à la première ligne vide ; destination = dernier « XXXX » ou « XXXX/RWY ».
-  const blk = (/MFT\/R\s+([\s\S]*?)\n(?:\s*\n|-{5,}|[A-Z ]+:)/.exec(z) || [])[1] || "";
+  // Ligne de route : « MFT/R » ou nom de route compagnie (« MLAORY3 »), puis « XXXX/RWY ».
+  const blk = (/(?:^|\n)(?:MFT\/R|[A-Z0-9]{4,10})[ \t]+([A-Z]{4}\/\w+ [\s\S]*?)\n(?:\s*\n|-{5,}|[A-Z ]+:)/.exec(z) || [])[1] || "";
   const toks = blk.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   let di = toks.length - 1;
   while (di > 0 && !/^[A-Z]{4}(\/\w+)?$/.test(toks[di])) di--;
@@ -157,7 +158,7 @@ export function parseLido(t) {
   return {
     fuel: {
       trip: num(/^TRIP (\d+) /m), tripTime: (/^TRIP \d+ (\d{4})/m.exec(z) || [])[1] || null,
-      cont: num(/^CONT \w+ (\d+) /m), contAd: (/^CONT \w+ \d+ \d{4} ([A-Z]{4})/m.exec(z) || [])[1] || null,
+      cont: num(/^CONT \S+ (\d+) /m), contAd: (/^CONT \S+ \d+ \d{4} ([A-Z]{4})/m.exec(z) || [])[1] || null,
       altn: num(/^ALTN (\d+) /m), altnTime: (/^ALTN \d+ (\d{4})/m.exec(z) || [])[1] || null,
       final: num(/^FINAL (\d+) /m), addnl: num(/^ADDNL (\d+)/m), extra: num(/^EXTRA (\d+)/m),
       tankering: num(/^TANKERING (\d+)/m), tof: num(/^PLN TOF (\d+)/m), taxi: num(/^TAXI (\d+)/m), block: num(/^BLOCK (\d+)/m),
@@ -320,7 +321,7 @@ export function parseNavLog(raw, dep, dest) {
 
 // Lignes utiles de l'OFP : contingence (type, ERA et fenêtre), attente indicative.
 export function parseOfpExtras(raw) {
-  const c = /^CONT (\w+) (\d+) (\d{4})(?: ([A-Z]{4}) (\d{2}:\d{2}) (\d{2}:\d{2}))?/m.exec(raw);
+  const c = /^CONT (\S+) (\d+) (\d{4})(?: ([A-Z]{4}) (\d{2}:\d{2}) (\d{2}:\d{2}))?/m.exec(raw);
   const h = /(\d+) MIN HOLD ([A-Z]{4}):\s*(\d+)/.exec(raw);
   const ofpHead = /^OFP (\d+) (\d{2}[A-Z]{3}\d{2})\/(\d{2}:\d{2})/m.exec(raw);
   return {
