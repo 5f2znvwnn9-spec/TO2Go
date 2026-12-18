@@ -1,13 +1,14 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.8.1';
-import * as db from './db.js?v=0.8.1';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.8.1';
-import { isAvioBook } from './aviobook.js?v=0.8.1';
-import { buildPreparation } from './prep.js?v=0.8.1';
-import { renderPrep } from './render.js?v=0.8.1';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.0';
+import * as db from './db.js?v=0.9.0';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.0';
+import { isAvioBook } from './aviobook.js?v=0.9.0';
+import { buildPreparation } from './prep.js?v=0.9.0';
+import { renderPrep } from './render.js?v=0.9.0';
+import { openInflight } from './inflight.js?v=0.9.0';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.8.1';
+export const APP_VERSION = '0.9.0';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -48,6 +49,7 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   const f = $('#mrcFrame');
   if (b.dataset.tab === 'mrc' && !f.src) f.src = 'mrc/index.html?v=' + APP_VERSION;
   if (b.dataset.tab === 'mrc') fitMrc();
+  if (b.dataset.tab === 'inflight') openInflight(() => db.kvGet('lastBriefing')).catch((err) => showError(err, 'In-Flight'));
 }));
 
 // --- Lecture PDF ----------------------------------------------------------
@@ -329,7 +331,7 @@ document.querySelector('#ver').textContent = APP_VERSION;
 document.querySelector('#resetBtn')?.addEventListener('click', async () => {
   if (!confirm('Recharger la dernière version de TO2Go ? Tes documents de la Bibliothèque sont conservés.')) return;
   for (const r of (await navigator.serviceWorker?.getRegistrations?.()) || []) await r.unregister();
-  for (const k of (await caches?.keys?.()) || []) await caches.delete(k);
+  for (const k of (await caches?.keys?.()) || []) if (k !== 'to2go-tiles') await caches.delete(k);
   await db.kvSet('lastBriefing', null);
   location.replace(location.pathname + '?r=' + Date.now());
 });

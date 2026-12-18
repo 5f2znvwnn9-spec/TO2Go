@@ -40,3 +40,14 @@ Changer le numéro partout (imports `?v=`, `sw.js`, `APP_VERSION`, en-tête) en 
 ```sh
 OLD=0.6.0 NEW=0.6.1; grep -rl "$OLD" --include=*.js --include=*.html . | xargs sed -i "s/$OLD/$NEW/g"
 ```
+
+## In-Flight
+Carte hors ligne du vol analysé dans Dispatch :
+- tracé et points du log de nav ;
+- heure de décollage réglable et curseur le long du vol ;
+- ombre jour / nuit et crépuscules ;
+- lever et coucher du soleil ;
+- terrains cliquables (METAR, TAF utile, piste probable, approche) ;
+- entrées de FIR.
+
+Le bouton « Carte hors ligne » met les 14 Mo de tuiles en cache. Ce cache est gardé lors des mises à jour. Sources et licences : voir DATA-LICENSES.md.

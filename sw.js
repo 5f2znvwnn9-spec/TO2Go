@@ -1,9 +1,11 @@
 // Service worker : réseau d'abord quand il y en a (mises à jour immédiates),
 // cache sinon (hors ligne). Changer VERSION à chaque mise à jour.
-const VERSION = 'to2go-v0.8.1';
+const VERSION = 'to2go-v0.9.0';
+const TILES = 'to2go-tiles'; // carte hors ligne : gardée d'une version à l'autre
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'db.js', 'briefing.js', 'aviobook.js', 'prep.js', 'render.js', 'airports.js', 'manifest.webmanifest',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
+  'inflight.js', 'sun.js', 'vendor/leaflet/leaflet-src.esm.js', 'vendor/leaflet/leaflet.css', 'data/fir.json', 'data/ap.json', 'data/borders.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'mrc/index.html',
 ];
 
@@ -16,13 +18,18 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== TILES).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (/\/tiles\/\d+\/\d+\/\d+\.jpg$/.test(new URL(req.url).pathname)) {
+    // Tuiles de carte : cache d'abord (elles ne changent pas).
+    e.respondWith(caches.open(TILES).then(async (c) => (await c.match(req, { ignoreSearch: true })) || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; })));
+    return;
+  }
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     try {
