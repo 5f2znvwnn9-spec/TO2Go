@@ -1,6 +1,6 @@
 // Service worker : met l'appli en cache pour qu'elle marche sans réseau.
 // Changer VERSION à chaque mise à jour pour que les iPhone récupèrent la nouvelle version.
-const VERSION = 'to2go-v0.1.0';
+const VERSION = 'to2go-v0.2.0';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'db.js', 'briefing.js', 'manifest.webmanifest',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
