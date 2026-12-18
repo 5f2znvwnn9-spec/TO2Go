@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.7';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.7';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.8';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.8';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.11.7';
+import { rwyPlan } from './rwy.js?v=0.11.8';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -122,12 +122,15 @@ function adPopup(ad, role, w, extra = {}) {
     ${st?.cpdlc ? `<div><small>CPDLC ${esc(st.cpdlc)} · NADP ${esc(st.nadp || '—')}</small></div>` : ''}
     ${docsByAd[ad]?.length ? `<div>${docsByAd[ad].map((x) => (x.gid ? `<button class="link" data-gopen="${esc(x.gid)}">☁ ${esc(x.type)}</button>` : `<button class="link" data-open="${esc(x.id)}">📄 ${esc(x.type)}</button>`)).join(' ')}</div>` : ''}</div>`;
 }
-// Terrain : code OACI au-dessus du point, piste en service en dessous.
+// Terrain : code OACI au-dessus du point, approche + piste en service en dessous (« ILS 16L »).
+// « ILS ou RNP · … » -> « ILS » ; une approche RNP seule -> « RNP ».
+const apchShort = (a) => (!a ? '' : /^ILS/.test(a) ? 'ILS' : /^RNP/.test(a) ? 'RNP' : /^(VOR|NDB|LOC)/.exec(a)?.[1] || '');
 function adMarker(P, ad, role, html, color, w = null, extra = {}, layer = P.layers.ads, size = 12) {
   const a = data.ap[ad];
   if (!a) return;
-  const rwy = wxFor(ad, w, extra).plan?.rwy;
-  L.marker([a[0], a[1]], { icon: L.divIcon({ className: 'adl', iconSize: [64, 44], iconAnchor: [32, 22],
+  const plan = wxFor(ad, w, extra).plan;
+  const rwy = plan?.rwy ? `${apchShort(plan.apch)} ${plan.rwy}`.trim() : '';
+  L.marker([a[0], a[1]], { icon: L.divIcon({ className: 'adl', iconSize: [84, 44], iconAnchor: [42, 22],
     html: `<b>${esc(ad)}</b><span class="dot" style="background:${color};width:${size}px;height:${size}px"></span><small>${rwy ? esc(rwy) : '&nbsp;'}</small>` }) })
     .bindPopup(html, { maxWidth: 320 }).addTo(layer);
 }
