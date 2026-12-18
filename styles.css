@@ -116,6 +116,8 @@ details pre { white-space:pre-wrap; font:12px/1.35 ui-monospace, Menlo, monospac
 #resetBtn { border:0; border-radius:8px; padding:8px 12px; background:var(--warn); color:#fff; font-size:14px; }
 /* ---- Onglet MRC (appli MRC intégrée) ---- */
 body.mrcOn main { max-width:none; padding:0; }
+body.ifOn main { max-width:none; padding:8px 6px; }
+body.ifOn .if-map { height:70vh; }
 body.mrcOn #errors { display:none; }
 #mrcFrame { display:block; width:100%; height:calc(100dvh - 120px - env(safe-area-inset-top)); border:0; background:#0c130f; }
 
@@ -255,12 +257,12 @@ p.small { font-size:12.5px; margin:4px 0 8px; }
 /* In-Flight : maintenant, GPS, SIGWX */
 .if-bar button.small.on { background:#0b2e5c; box-shadow:inset 0 0 0 2px #ffd400; }
 .if-sigwx { margin-top:8px; }
-.if-sigwx .sw-img { width:100%; max-width:1100px; border-radius:8px; border:1px solid #ccc; display:block; }
+.if-sigwx .sw-img { width:100%; border-radius:8px; border:1px solid #ccc; display:block; }
 .if-sigwx .sw-cap { font-size:12px; margin:4px 0; }
-.if-sigwx .sw-wrap { position:relative; max-width:1100px; }
+.if-sigwx .sw-wrap { position:relative; }
 .if-sigwx .sw-ov { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .if-sigwx .chipbtn { border:1px dashed var(--brand); border-radius:99px; padding:7px 14px; font-size:14px; white-space:nowrap; cursor:pointer; }
-.if-sigwx .sw-vp { position:relative; overflow:hidden; max-width:1100px; border-radius:8px; border:1px solid #ccc; touch-action:pan-y; cursor:zoom-in; }
+.if-sigwx .sw-vp { position:relative; overflow:hidden; border-radius:8px; border:1px solid #ccc; touch-action:pan-y; cursor:zoom-in; }
 .if-sigwx .sw-vp.zoomed { cursor:grab; }
 .if-sigwx .sw-vp .sw-wrap { transform-origin:0 0; will-change:transform; }
 .if-sigwx .sw-vp .sw-img { border:0; border-radius:0; -webkit-user-drag:none; user-select:none; }
