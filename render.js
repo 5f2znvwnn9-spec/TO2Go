@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.8';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.9';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -11,7 +11,9 @@ const hm = (s) => (s ? s.replace(/^(\d{2}):?(\d{2})$/, (m, h, mi) => `${+h}h${mi
 const DATE = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const sec = (n, title, right = '') => `<div class="sec"><span>${n} · ${esc(title)}</span><small>${right}</small></div>`;
 const part = (t, right = '') => `<div class="part"><span>${esc(t)}</span><small>${esc(right)}</small></div>`;
-const table = (rows, head) => `<table class="pt">${head ? `<thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead>` : ''}<tbody>${rows.filter(Boolean).map((r) => `<tr>${r.map((c, i) => `<td${i === 0 ? ' class="lab"' : ''}${r.length === 2 && i === 1 && head?.length > 2 ? ` colspan="${head.length - 1}"` : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const plain = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/"/g, '');
+// data-h : en-tête de colonne répété au-dessus de chaque cellule quand le tableau est empilé (iPhone).
+const table = (rows, head) => `<table class="pt">${head ? `<thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead>` : ''}<tbody>${rows.filter(Boolean).map((r) => `<tr>${r.map((c, i) => `<td${i === 0 ? ' class="lab"' : ''}${i && head?.[i] && !(r.length === 2 && head.length > 2) ? ` data-h="${plain(head[i])}"` : ''}${r.length === 2 && i === 1 && head?.length > 2 ? ` colspan="${head.length - 1}"` : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 const bul = (items) => `<ul class="b">${items.filter(Boolean).map((x) => `<li>${x}</li>`).join('')}</ul>`;
 const lib = (q, label) => `<button class="link" data-libsearch="${esc(q)}">📖 ${esc(label || q)}</button>`;
 const mono = (s) => `<span class="mono">${s}</span>`;
@@ -25,15 +27,19 @@ const st = (x) => (x == null ? NF : esc(x.replace(/^YES\b/, 'oui').replace(/^NO\
 const md = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 // TAF complet, groupes actifs dans la fenêtre surlignés (stabilo).
 const KEY_TOK = /^(\d{3}|VRB)\d{2,3}(G\d{2,3})?KT$|^\d{4}$|^CAVOK$|^(BKN|OVC|VV)\d{3}(CB|TCU)?$|^NSC$/;
-const stab = (t) => t.split(' ').map((x) => (KEY_TOK.test(x) ? `<mark>${esc(x)}</mark>` : esc(x))).join(' ');
-const tafMarked = (w) => (w.tafSeg?.length ? w.tafSeg.map((g) => (g.hit ? stab(g.t) : `<span class="dim">${esc(g.t)}</span>`)).join(' ') : wxHi(w.taf));
+// <br class="tb"> avant chaque groupe BECMG / TEMPO / PROB / FM : une petite ligne par groupe sur iPhone (masqué sur iPad).
+const brk = (h) => h.replace(/ (?=(?:BECMG|PROB\d\d|FM\d{6})\b)/g, '<br class="tb"> ').replace(/(?<!PROB\d\d) (?=TEMPO\b)/g, '<br class="tb"> ');
+const stab = (t) => brk(t.split(' ').map((x) => (KEY_TOK.test(x) ? `<mark>${esc(x)}</mark>` : esc(x))).join(' '));
+const tafMarked = (w) => (w.tafSeg?.length ? w.tafSeg.map((g) => (g.hit ? stab(g.t) : `<span class="dim">${brk(esc(g.t))}</span>`)).join('<br class="tb"> ') : brk(wxHi(w.taf)));
+// « ILS ou RNP · … » -> « ILS », pour afficher « ILS 35R » en gras.
+const apchShort = (a) => (!a ? '' : /^ILS/.test(a) ? 'ILS' : /^RNP/.test(a) ? 'RNP' : /^(VOR|NDB|LOC)/.exec(a)?.[1] || '');
 // Colonne « piste en service · approche · minima ».
 function planCell(p, { dep = false, proc = null } = {}) {
   if (!p?.rwy) return NF;
   const src = p.src === 'OFP' ? 'OFP' : p.src === 'vent' ? `vent ${esc(p.windTxt)}` : 'vent faible, piste principale';
   const alt = p.wind ? `<div class="muted">vent ${esc(p.windTxt)} : RWY ${esc(p.wind)} possible</div>` : '';
   if (dep) return `<b class="qfu">${esc(p.rwy)}</b> <small>(${src})</small>${proc ? ` · ${esc(proc)}` : ''}${alt}`;
-  return `<b class="qfu">${esc(p.rwy)}</b> <small>(${src})</small> · <b>${esc(p.apch)}</b>${proc ? ` <small>via ${esc(proc)}</small>` : ''}${alt}<div class="mins">${p.minima.map(esc).join('<br>')}</div>`;
+  return `<b class="qfu">${esc(`${apchShort(p.apch)} ${p.rwy}`.trim())}</b> <small>(${src})</small> · <b>${esc(p.apch)}</b>${proc ? ` <small>via ${esc(proc)}</small>` : ''}${alt}<div class="mins">${p.minima.map(esc).join('<br>')}</div>`;
 }
 
 // Met en gras les éléments significatifs d'un METAR / TAF.
@@ -231,8 +237,7 @@ export function renderPrep(b, adName = (x) => x) {
       ['TROPO', l.tropo ? l.tropo.toLocaleString('fr-FR') + ' ft' : null], ['GND TEMP', dep?.temp != null ? dep.temp + ' °C' : null], ['ZFW', kg(l.zfw)], ['ZFWCG', '30.0 *'],
       ['PERF FACTOR', ff], ['IDLE FACTOR', '0'], ['FMC-RES FUEL', l.fmcRes ? kg(l.fmcRes) : null], ['FUEL (TOF)', f?.proposed ? kg(f.proposed) + ' kg' : null], ['TOW est.', kg(l.tow)],
       ['ALTN', l.altn], ['ALTN FUEL', kg(l.fuel?.altn)], ['RWY DEP', l.depRwy], ['SID', l.sid], ['EOSID', null], ...clb.map((c, i) => [`CLB SPD${i ? ' ' + (i + 1) : ''}`, c])];
-    return `<div class="legh">${esc(l.flight)} · ${esc(l.dep)} → ${esc(l.dest)}</div><div class="fms">${tiles.map(([k, x]) => `<div><small>${k}</small><b>${x == null || x === '' ? '<span class="nf">non trouvé</span>' : String(x).startsWith('<') ? x : esc(x)}</b></div>`).join('')}</div>
-      <p class="note">* ZFWCG absent du dossier : 30.0 par défaut. RWY DEP ${esc(l.depRwy || '?')} : OFP (MFT/R ${esc(l.dep)}/${esc(l.depRwy || '?')}), à confirmer à l'ATIS. TROPO : colonne TP du log de nav au T-O-C. GND TEMP : METAR ${esc(l.dep)}. PERF FACTOR : F-F FACTOR ${esc(l.ffFactor || '?')} de l'OFP moins 1 % (note « PERF FACTOR & FUEL FACTOR actualisés »), IDLE FACTOR 0. FUEL (TOF) = valeur proposée en section 10.</p>`;
+    return `<div class="legh">${esc(l.flight)} · ${esc(l.dep)} → ${esc(l.dest)}</div><div class="fms">${tiles.map(([k, x]) => `<div><small>${k}</small><b>${x == null || x === '' ? '<span class="nf">non trouvé</span>' : String(x).startsWith('<') ? x : esc(x)}</b></div>`).join('')}</div>`;
   };
   const sA = b.station?.[A.dep], sD = b.station?.[A.dest];
   const fms = sec(12, 'FMS', 'à saisir au PERF / INIT / VERT REV') + cols.map(fmsLeg).join('') + table([
@@ -246,7 +251,7 @@ export function renderPrep(b, adName = (x) => x) {
   const enr = sec(13, 'TERRAINS EN ROUTE', 'vent, plafond et visibilité au passage · heures = ETOT + temps du log de nav') + L.filter((l) => !l.partial).map((l, li, arr) => {
     const e = b.enroute?.[l.flight] || { rows: [], dropped: [] };
     const rowsH = (rows) => rows.map((r) => `<tr><td class="lab"><b>${esc(r.ad)}</b> ${esc(r.name || '')}${r.role ? ` · <b>${r.role}</b>` : ''} · ${r.eraWin ? esc(r.eraWin) : r.pass ? '≈ ' + fmtZ(r.pass) : '<span class="nf">passage non trouvé</span>'}${r.distNm != null && !r.role ? ` <small>(${r.distNm} NM)</small>` : ''}</td>
-      <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? stab(r.tafWin) : b.wxAll?.[r.ad]?.taf ? `<small class="muted">TAF complet :</small> ${stab(b.wxAll[r.ad].taf.replace(/^TAF [A-Z]{4} /, ''))}` : NF}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(r.plan.rwy)}</b> ${esc(r.plan.apch)}` : NF}</td></tr>`).join('');
+      <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? stab(r.tafWin) : b.wxAll?.[r.ad]?.taf ? `<small class="muted">TAF complet :</small><br class="tb"> ${stab(b.wxAll[r.ad].taf.replace(/^TAF [A-Z]{4} /, ''))}` : NF}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(`${apchShort(r.plan.apch)} ${r.plan.rwy}`.trim())}</b>${r.plan.apch && r.plan.apch !== apchShort(r.plan.apch) ? ` <small>${esc(r.plan.apch)}</small>` : ''}` : NF}</td></tr>`).join('');
     const enRows = e.rows.filter((r) => !r.role), alt = e.rows.filter((r) => r.role);
     return `<table class="pt wx"><thead><tr><th>Terrain</th><th>TAF au passage (OFP ${esc(l.ofpVersion || '?')})</th><th>QFU · approche</th></tr></thead><tbody>
       <tr class="grp"><td colspan="3">${L.length > 1 ? (l === L[0] ? 'ALLER ' : 'RETOUR ') : ''}${esc(l.flight)} · terrains devant ou à côté de la route</td></tr>${rowsH(enRows)}

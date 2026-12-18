@@ -302,7 +302,7 @@ nav .brand .pill { font-size:9.5px; padding:2px 6px; }
 @media (max-width: 700px) { nav .brand { min-width:52px; } nav .brand b { font-size:12px; } }
 /* Dispatch sur toute la largeur (iPad et iPhone). */
 body:has(#briefing.active) main { max-width:none; padding:8px 10px; }
-@media (max-width:600px) { body:has(#briefing.active) main { padding:6px 4px; } .ppv .qfu { font-size:22px; } .ppv td, .ppv th, .ppv li { overflow-wrap:anywhere; } .ppv { overflow-x:hidden; } }
+@media (max-width:600px) { body:has(#briefing.active) main { padding:6px 4px; } .ppv .qfu { font-size:22px; } .ppv td, .ppv th, .ppv li { overflow-wrap:break-word; } .ppv { overflow-x:hidden; } }
 /* Grille de vignettes (Bibliothèque, Fiche info) inspirée de Google Drive. */
 .list.tgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:12px; }
 .list.tgrid li.muted { grid-column:1 / -1; }
@@ -323,3 +323,63 @@ body:has(#briefing.active) main { max-width:none; padding:8px 10px; }
 @media (max-width:600px) { .list.tgrid { grid-template-columns:repeat(2, 1fr); gap:8px; } }
 @media (prefers-color-scheme: dark) { .list.tgrid .tthumb { background:#223029; } .list.tgrid .tmore { color:var(--fg); } }
 body:has(#library.active) main, body:has(#fiches.active) main { max-width:none; padding:10px 14px; }
+
+/* ===== Dispatch sur iPhone : une colonne, gros caractères, l'essentiel seulement ===== */
+.ppv br.tb { display:none; }
+@media (max-width:600px) {
+  .ppv { font-size:15px; padding:6px; border-radius:8px; }
+  .ppv .note, .tl > div:nth-child(4), .mission .arc { display:none; }
+  .ppv br.tb { display:inline; }
+  /* Bandeau : logo + immatriculation en haut, puis les vols, puis les temps de vol en rouge */
+  .ppv-head { gap:6px 10px; padding:8px 10px; }
+  .ppv-head .logo { order:0; width:34px; height:34px; }
+  .ppv-head .hreg { order:1; margin-left:auto; flex:1 1 auto; }
+  .ppv-head .hreg b { font-size:28px; }
+  .ppv-head .hleg { order:2; flex:1 1 40%; min-width:0; }
+  .ppv-head .hleg > div { font-size:12px; }
+  .ppv-head .hleg b { font-size:20px; }
+  .ppv-head .htv { order:3; width:100%; margin:0; }
+  .ppv-head .htv div { flex:1; padding:4px 6px; }
+  .ppv-head .htv small { font-size:10.5px; }
+  .ppv-head .htv b { font-size:30px; font-weight:900; }
+  /* Tuiles : fuel sur toute la largeur, chiffres sur une ligne */
+  .tiles { grid-template-columns:1fr 1fr; }
+  .tile.fuel { grid-column:1 / -1; }
+  .tile.fuel table { width:100%; font-size:15px; }
+  .tile.fuel td, .tile.fuel th { white-space:nowrap; padding:2px 6px; }
+  .tile.fuel th { font-size:11px; }
+  .tile .big2 { font-size:22px; }
+  .tile div { font-size:12px; }
+  /* Bloc bleu Mission */
+  .mission { padding:10px; }
+  .m-top { grid-template-columns:1fr 1fr; }
+  .m-top .big { font-size:28px; }
+  .m-top .sub { font-size:12px; }
+  .m-mid .fl { font-size:24px; }
+  .m-mid .sub { font-size:13px; }
+  .tl { grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; font-size:13px; }
+  .tl > div:nth-child(1) { order:1; } .tl > div:nth-child(3) { order:2; text-align:right; align-items:flex-end; }
+  .tl > div:nth-child(2) { order:3; grid-column:1 / -1; } .tl > div:nth-child(5) { order:4; grid-column:1 / -1; }
+  .tl > div:nth-child(6) { order:5; grid-column:1 / -1; }
+  .tl b { font-size:18px; } .tl small { font-size:11px; }
+  .tl > div.box { display:block; font-size:14px; padding:4px 8px; } .tl .box small { display:block; } .tl .box b { font-size:17px; }
+  /* Tableaux empilés : une carte par ligne, l'en-tête de colonne au-dessus de chaque valeur */
+  table.pt, table.pt tbody, table.pt tr, table.pt td { display:block; width:auto !important; }
+  table.pt thead { display:none; }
+  table.pt tr { border-bottom:2px solid var(--line); padding:4px 0; }
+  table.pt td { border:0; padding:3px 4px; }
+  table.pt td.lab { background:#eef6f0; border-radius:6px; font-size:15px; }
+  table.pt td[data-h]::before { content:attr(data-h); display:block; font-size:11px; font-weight:700; color:#667; }
+  table.pt tr.grp td { font-size:14px; }
+  .ppv ul.b li { margin-bottom:6px; }
+  .ppv details.nl summary { font-size:15px; }
+  /* Météo et terrains en route : terrain, puis « ILS 35R » en gras, puis METAR / TAF en petites lignes */
+  table.pt.wx tr { display:flex; flex-direction:column; }
+  table.pt.wx td:nth-child(3) { order:1; } table.pt.wx td:nth-child(2) { order:2; }
+  .ppv .qfu { font-size:24px; }
+  .ppv .mono { font-size:14px; line-height:1.5; }
+  .ppv .mins { font-size:13px; }
+  .fms { grid-template-columns:repeat(2, 1fr); }
+  .sec { font-size:15px; flex-wrap:wrap; } .sec small { font-size:11px; }
+  .part { flex-wrap:wrap; }
+}

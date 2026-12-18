@@ -4,8 +4,8 @@
 //   Fiche info   <- « 04 Fiches »
 // Seuls les fichiers nouveaux ou modifiés sur le Drive sont téléchargés ; un fichier supprimé du Drive
 // est retiré de l'appareil (uniquement ceux venus de la synchro, jamais les imports manuels).
-import * as drive from './drive.js?v=0.11.8';
-import * as db from './db.js?v=0.11.8';
+import * as drive from './drive.js?v=0.11.9';
+import * as db from './db.js?v=0.11.9';
 
 export const DEFAULT_SETS = {
   mrc: '02 Lido',
