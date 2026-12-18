@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.15';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.16';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -35,12 +35,13 @@ const tafMarked = (w) => (w.tafSeg?.length ? w.tafSeg.map((g) => (g.hit ? stab(g
 // « ILS ou RNP · … » -> « ILS », pour afficher « ILS 35R » en gras.
 const apchShort = (a) => (!a ? '' : /^ILS/.test(a) ? 'ILS' : /^RNP/.test(a) ? 'RNP' : /^(VOR|NDB|LOC)/.exec(a)?.[1] || '');
 // Colonne « piste en service · approche · minima ».
+const rlen = (p) => (p?.len ? `<div class="rlen">${p.len.toLocaleString('fr-FR')} m</div>` : '');
 function planCell(p, { dep = false, proc = null } = {}) {
   if (!p?.rwy) return NF;
   const src = p.src === 'OFP' ? 'OFP' : p.src === 'vent' ? `vent ${esc(p.windTxt)}` : 'vent faible, piste principale';
   const alt = p.wind ? `<div class="muted">vent ${esc(p.windTxt)} : RWY ${esc(p.wind)} possible</div>` : '';
-  if (dep) return `<b class="qfu">${esc(p.rwy)}</b> <small>(${src})</small>${proc ? ` · ${esc(proc)}` : ''}${alt}`;
-  return `<b class="qfu">${esc(`${apchShort(p.apch)} ${p.rwy}`.trim())}</b> <small>(${src})</small> · <b>${esc(p.apch)}</b>${proc ? ` <small>via ${esc(proc)}</small>` : ''}${alt}<div class="mins">${p.minima.map(esc).join('<br>')}</div>`;
+  if (dep) return `<b class="qfu">${esc(p.rwy)}</b> <small>(${src})</small>${proc ? ` · ${esc(proc)}` : ''}${rlen(p)}${alt}`;
+  return `<b class="qfu">${esc(`${apchShort(p.apch)} ${p.rwy}`.trim())}</b> <small>(${src})</small> · <b>${esc(p.apch)}</b>${proc ? ` <small>via ${esc(proc)}</small>` : ''}${rlen(p)}${alt}<div class="mins">${p.minima.map(esc).join('<br>')}</div>`;
 }
 
 // Met en gras les éléments significatifs d'un METAR / TAF.
@@ -277,7 +278,7 @@ export function renderPrep(b, adName = (x) => x) {
   const enr = sec(13, 'TERRAINS EN ROUTE') + L.filter((l) => !l.partial).map((l, li, arr) => {
     const e = b.enroute?.[l.flight] || { rows: [], dropped: [] };
     const rowsH = (rows) => rows.map((r) => `<tr><td class="lab"><b class="adc">${esc(r.ad)}</b>${r.role ? ` <b>${r.role}</b>` : ''}</td>
-      <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? 'TAF ' + stab(r.tafWin) : ''}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(`${apchShort(r.plan.apch)} ${r.plan.rwy}`.trim())}</b>${r.plan.apch && r.plan.apch !== apchShort(r.plan.apch) ? ` <small>${esc(r.plan.apch)}</small>` : ''}` : NF}</td></tr>`).join('');
+      <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? 'TAF ' + stab(r.tafWin) : ''}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(`${apchShort(r.plan.apch)} ${r.plan.rwy}`.trim())}</b>${r.plan.apch && r.plan.apch !== apchShort(r.plan.apch) ? ` <small>${esc(r.plan.apch)}</small>` : ''}${rlen(r.plan)}` : NF}</td></tr>`).join('');
     const enRows = e.rows.filter((r) => !r.role), alt = e.rows.filter((r) => r.role);
     return `<table class="pt wx"><thead><tr><th>Terrain</th><th>TAF au passage (OFP ${esc(l.ofpVersion || '?')})</th><th>QFU · approche</th></tr></thead><tbody>
       <tr class="grp"><td colspan="3">${L.length > 1 ? (l === L[0] ? 'ALLER ' : 'RETOUR ') : ''}${esc(l.flight)}</td></tr>${rowsH(enRows)}

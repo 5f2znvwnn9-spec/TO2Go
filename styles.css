@@ -428,3 +428,5 @@ table.pt.sun2 td small.sw i { font-style:normal; font-weight:500; color:#445; }
 .sun-mk { white-space:nowrap; } .sun-mk span { font-size:22px; color:#ffd400; text-shadow:0 0 3px #000; }
 .sun-mk b { color:#fff; font-size:12px; background:rgba(0,0,0,.55); padding:1px 4px; border-radius:4px; margin-left:2px; }
 @media (max-width:600px) { .if-sun .sun-k { min-width:0; width:100%; } }
+/* v0.11.16 : longueur de piste sous la piste proposée */
+.rlen { font-size:16px; font-weight:700; color:#123; margin:1px 0 2px; }
