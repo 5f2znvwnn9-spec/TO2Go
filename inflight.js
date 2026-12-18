@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.9.3';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.9.3';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.9.4';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.9.4';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.9.3';
+import { rwyPlan } from './rwy.js?v=0.9.4';
 
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
 const NM100 = 100;
@@ -100,14 +100,18 @@ function nightOverlay(P, ts) {
 
 // --------------------------------------------------------------- terrains
 const linesOf = (ad) => (brief.notams?.[ad]?.list || []).map((n) => n.line?.txt || '');
-function adPopup(ad, role, w, extra = {}) {
-  const a = data.ap[ad];
+function wxFor(ad, w, extra = {}) {
   const st = brief.station?.[ad] || brief.stationAll?.[ad];
   const live = liveWx[ad];
   const metar = live?.metar || w?.metar || brief.wxAll?.[ad]?.metar;
   const tafW = extra.tafWin || w?.tafWin;
   const taf = live?.taf || (!tafW ? brief.wxAll?.[ad]?.taf : null);
-  const plan = w?.plan || extra.plan || rwyPlan(ad, { wxText: tafW || taf || metar, cat: st?.cat || [], lines: linesOf(ad), ap: data.ap });
+  const plan = (!live && (w?.plan || extra.plan)) || rwyPlan(ad, { ofpRwy: w?.rwy || null, wxText: tafW || (taf || '').replace(/^TAF (AMD |COR )?[A-Z]{4} \S+ \S+ /, '') || metar, cat: st?.cat || [], lines: linesOf(ad), ap: data.ap });
+  return { st, live, metar, tafW, taf, plan };
+}
+function adPopup(ad, role, w, extra = {}) {
+  const a = data.ap[ad];
+  const { st, live, metar, tafW, taf, plan } = wxFor(ad, w, extra);
   return `<div class="adpop"><b>${esc(ad)}</b> ${esc(a?.[2] || '')} <small>${esc(role)}</small>
     ${metar ? `<div class="mono"><b>METAR</b> ${esc(metar)}${live?.metar ? ' <small>(en ligne)</small>' : ''}</div>` : ''}
     ${tafW ? `<div class="mono"><b>TAF utile</b> ${esc(tafW)}</div>` : taf ? `<div class="mono"><b>TAF</b> ${esc(taf)}${live?.taf ? ' <small>(en ligne)</small>' : ''}</div>` : '<div class="mono">TAF non trouvé</div>'}
@@ -117,12 +121,25 @@ function adPopup(ad, role, w, extra = {}) {
     ${st?.cpdlc ? `<div><small>CPDLC ${esc(st.cpdlc)} · NADP ${esc(st.nadp || '—')}</small></div>` : ''}
     ${docsByAd[ad]?.length ? `<div>${docsByAd[ad].map((x) => `<button class="link" data-open="${esc(x.id)}">📄 ${esc(x.type)}</button>`).join(' ')}</div>` : ''}</div>`;
 }
-function adMarker(P, ad, role, html, color) {
+// Terrain : code OACI au-dessus du point, piste en service en dessous.
+function adMarker(P, ad, role, html, color, w = null, extra = {}, layer = P.layers.ads, size = 12) {
   const a = data.ap[ad];
   if (!a) return;
-  L.circleMarker([a[0], a[1]], { radius: role === 'en route' ? 5 : 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 })
-    .bindPopup(html, { maxWidth: 320 }).bindTooltip(ad, { permanent: role !== 'en route', direction: 'right', className: 'ad-tip' }).addTo(P.layers.ads);
+  const rwy = wxFor(ad, w, extra).plan?.rwy;
+  L.marker([a[0], a[1]], { icon: L.divIcon({ className: 'adl', iconSize: [64, 44], iconAnchor: [32, 22],
+    html: `<b>${esc(ad)}</b><span class="dot" style="background:${color};width:${size}px;height:${size}px"></span><small>${rwy ? esc(rwy) : '&nbsp;'}</small>` }) })
+    .bindPopup(html, { maxWidth: 320 }).addTo(layer);
 }
+// Logons CPDLC par FIR : table saisie dans Réglages (d'après le manuel de route), une ligne « FIR LOGON ».
+export function cpdlcTable() {
+  const out = {};
+  for (const line of (localStorage.getItem('cpdlcLogons') || '').split(/\n/)) {
+    const m = /^\s*([A-Z]{4})\s*[=:; ,]\s*([A-Z0-9]{4})\b/.exec(line.toUpperCase());
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+
 // Distance (NM) d'un point à la route échantillonnée.
 function distRoute(lat, lon, samples) {
   const p = L.latLng(lat, lon);
@@ -187,26 +204,27 @@ function drawStatic(P) {
     if (near) P.near.push(o.icao);
     const popup = near ? adPopup(o.icao, `${o.dest} · ${Math.round(d)} NM de la route`, null)
       : `<div class="adpop"><b>${esc(o.icao)}</b> ${esc(o.city || a[2])} <small>${esc(o.dest)}</small><div><small>${Math.round(d)} NM de la route : météo non chargée (plus de 100 NM)</small></div>${docsByAd[o.icao]?.length ? `<div>${docsByAd[o.icao].map((x) => `<button class="link" data-open="${esc(x.id)}">📄 ${esc(x.type)}</button>`).join(' ')}</div>` : ''}</div>`;
-    L.circleMarker([a[0], a[1]], { radius: near ? 4 : 3, color: near ? '#fff' : '#cfd8dc', weight: 1, fillColor: near ? '#9be7a1' : '#90a4ae', fillOpacity: near ? 1 : 0.7 })
+    if (near) adMarker(P, o.icao, 'A320', popup, '#9be7a1', null, {}, layers.auth, 8);
+    else L.circleMarker([a[0], a[1]], { radius: 3, color: '#cfd8dc', weight: 1, fillColor: '#90a4ae', fillOpacity: 0.7 })
       .bindPopup(popup, { maxWidth: 320 }).bindTooltip(o.icao, { direction: 'right', className: 'ad-tip' }).addTo(layers.auth);
   }
 
   // Terrains du dossier
   const W = brief.wxByLeg?.[leg.flight] || {};
-  adMarker(P, leg.dep, 'départ', adPopup(leg.dep, 'départ', W.dep), '#1fa84f');
-  adMarker(P, leg.dest, 'arrivée', adPopup(leg.dest, 'arrivée', W.dest), '#1fa84f');
-  if (W.altn) adMarker(P, W.altn.ad, 'ALTN', adPopup(W.altn.ad, 'ALTN', W.altn), '#f29900');
-  if (W.era) adMarker(P, W.era.ad, 'ERA', adPopup(W.era.ad, 'ERA', W.era), '#f29900');
-  for (const r of brief.enroute?.[leg.flight]?.rows || []) if (!r.role) adMarker(P, r.ad, 'en route', adPopup(r.ad, `en route · ≈ ${Z(r.pass)}`, null, r), '#28a8ff');
+  adMarker(P, leg.dep, 'départ', adPopup(leg.dep, 'départ', W.dep), '#1fa84f', W.dep);
+  adMarker(P, leg.dest, 'arrivée', adPopup(leg.dest, 'arrivée', W.dest), '#1fa84f', W.dest);
+  if (W.altn) adMarker(P, W.altn.ad, 'ALTN', adPopup(W.altn.ad, 'ALTN', W.altn), '#f29900', W.altn);
+  if (W.era) adMarker(P, W.era.ad, 'ERA', adPopup(W.era.ad, 'ERA', W.era), '#f29900', W.era);
+  for (const r of brief.enroute?.[leg.flight]?.rows || []) if (!r.role) adMarker(P, r.ad, 'en route', adPopup(r.ad, `en route · ≈ ${Z(r.pass)}`, null, r), '#28a8ff', null, r, P.layers.ads, 10);
 
   // Entrées de FIR
-  const logons = new Set(Object.values(brief.stationAll || brief.station || {}).map((s) => s?.cpdlc).filter((x) => /^[A-Z]{4}$/.test(x || '')));
+  const logons = cpdlcTable();
   P.entries = firEntries(leg, times);
   P.logons = logons;
   P.entries.slice(1).forEach((e) => {
     if (!e.id) return;
-    L.marker([e.lat, e.lon], { icon: L.divIcon({ className: 'fir-bubble', html: `<span>${esc(e.id)}<br>${Z(t0 + e.min * MIN)}</span>`, iconSize: null }) })
-      .bindPopup(`<b>Entrée FIR ${esc(e.id)}</b> ${esc(e.name)}<br>≈ ${Z(t0 + e.min * MIN)}<br>${logons.has(e.id) ? `CPDLC : logon <b>${esc(e.id)}</b> (station info)` : 'CPDLC / fréquence : manuel de route (Bibliothèque)'}`).addTo(layers.firIn);
+    L.marker([e.lat, e.lon], { icon: L.divIcon({ className: 'fir-bubble', html: `<span>${esc(e.id)}<br>${logons[e.id] ? 'CPDLC <b>' + esc(logons[e.id]) + '</b>' : 'CPDLC ?'}</span>`, iconSize: null }) })
+      .bindPopup(`<b>Entrée FIR ${esc(e.id)}</b> ${esc(e.name)}<br>≈ ${Z(t0 + e.min * MIN)}<br>${logons[e.id] ? `CPDLC : logon <b>${esc(logons[e.id])}</b>` : 'CPDLC : à renseigner dans Réglages > Logons CPDLC (manuel de route)'}`).addTo(layers.firIn);
   });
 }
 
@@ -237,7 +255,7 @@ function drawDynamic(P) {
       <tr><td class="lab"><b>Soleil ${esc(leg.dep)}</b></td><td>lever ${Z(cd?.rise)} · coucher ${Z(cd?.set)} · au décollage (${Z(t0)}) : ${phase(altitude(lat0, lon0, t0))}</td></tr>
       <tr><td class="lab"><b>Soleil ${esc(leg.dest)}</b></td><td>lever ${Z(ca?.rise)} · coucher ${Z(ca?.set)} · à l'arrivée (${Z(t0 + total * MIN)}) : ${phase(altitude(lat1, lon1, t0 + total * MIN))}</td></tr>
       <tr><td class="lab"><b>En vol</b></td><td>${events.length ? events.map(esc).join('<br>') : 'pas de changement jour / nuit pendant le vol'}</td></tr>
-      <tr><td class="lab"><b>FIR traversées</b></td><td>${P.entries.filter((e) => e.id).map((e) => `${esc(e.id)} ${esc(e.name)} ≈ ${Z(t0 + e.min * MIN)}${P.logons.has(e.id) ? ' · CPDLC ' + esc(e.id) : ''}`).join('<br>')}</td></tr>
+      <tr><td class="lab"><b>FIR traversées</b></td><td>${P.entries.filter((e) => e.id).map((e) => `${esc(e.id)} ${esc(e.name)} ≈ ${Z(t0 + e.min * MIN)}${P.logons[e.id] ? ' · CPDLC <b>' + esc(P.logons[e.id]) + '</b>' : ' · CPDLC ?'}`).join('<br>')}</td></tr>
       <tr><td class="lab"><b>Terrains A320</b></td><td>${P.near.length} à moins de 100 NM de la route (points verts, météo dans la bulle) : ${esc(P.near.join(', '))}</td></tr>
     </tbody></table>
     ${leg.direct ? '<p class="note">Dossier de ce vol non chargé : tracé direct départ → arrivée, durée d\'après les horaires.</p>' : ''}`;
@@ -281,7 +299,7 @@ export async function openInflight(getBriefing, getAdDocs) {
     document.getElementById('ifEmpty').hidden = false; document.getElementById('ifMain').hidden = true; return;
   }
   document.getElementById('ifEmpty').hidden = true; document.getElementById('ifMain').hidden = false;
-  const key = brief.createdAt + Object.keys(liveWx).length;
+  const key = brief.createdAt + Object.keys(liveWx).length + (localStorage.getItem('cpdlcLogons') || '');
   if (shown !== key || docsChanged) {
     for (const P of panels) P.map.remove();
     document.getElementById('ifPanels').innerHTML = '';

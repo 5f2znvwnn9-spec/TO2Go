@@ -1,14 +1,14 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.3';
-import * as db from './db.js?v=0.9.3';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.3';
-import { isAvioBook } from './aviobook.js?v=0.9.3';
-import { buildPreparation } from './prep.js?v=0.9.3';
-import { renderPrep } from './render.js?v=0.9.3';
-import { openInflight } from './inflight.js?v=0.9.3';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.4';
+import * as db from './db.js?v=0.9.4';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.4';
+import { isAvioBook } from './aviobook.js?v=0.9.4';
+import { buildPreparation } from './prep.js?v=0.9.4';
+import { renderPrep } from './render.js?v=0.9.4';
+import { openInflight } from './inflight.js?v=0.9.4';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.3';
+export const APP_VERSION = '0.9.4';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -471,3 +471,10 @@ $('#ficheSearch').addEventListener('input', (e) => {
   }, 250);
 });
 refreshFiches();
+
+// Logons CPDLC (Réglages) ; pré-rempli avec les FIR traversées du dernier briefing.
+{
+  const ta = $('#cpdlcLogons');
+  ta.value = localStorage.getItem('cpdlcLogons') || '';
+  $('#cpdlcSave').addEventListener('click', () => { localStorage.setItem('cpdlcLogons', ta.value); $('#cpdlcState').textContent = 'Enregistré.'; });
+}
