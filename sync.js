@@ -4,8 +4,8 @@
 //   Fiche info   <- « 04 Fiches »
 // Seuls les fichiers nouveaux ou modifiés sur le Drive sont téléchargés ; un fichier supprimé du Drive
 // est retiré de l'appareil (uniquement ceux venus de la synchro, jamais les imports manuels).
-import * as drive from './drive.js?v=0.11.11';
-import * as db from './db.js?v=0.11.11';
+import * as drive from './drive.js?v=0.11.13';
+import * as db from './db.js?v=0.11.13';
 
 export const DEFAULT_SETS = {
   mrc: '02 Lido',
@@ -44,12 +44,13 @@ let running = null;
 export const isRunning = () => !!running;
 
 // onStep(texte) pour la progression ; pdfToText(fichier) pour indexer les PDF (recherche hors ligne).
-export function syncAll({ onStep = () => {}, pdfToText, confirmBig } = {}) {
-  running ||= run({ onStep, pdfToText, confirmBig }).finally(() => { running = null; });
+// only : parties à synchroniser, parmi 'mrc', 'library', 'fiche' (toutes par défaut).
+export function syncAll({ onStep = () => {}, pdfToText, confirmBig, only = ['mrc', 'library', 'fiche'] } = {}) {
+  running ||= run({ onStep, pdfToText, confirmBig, only }).finally(() => { running = null; });
   return running;
 }
 
-async function run({ onStep, pdfToText, confirmBig }) {
+async function run({ onStep, pdfToText, confirmBig, only }) {
   const sets = syncSets();
   const rep = { added: 0, updated: 0, removed: 0, mrc: 0, skipped: 0, errors: [] };
   const trees = new Map();
@@ -65,7 +66,7 @@ async function run({ onStep, pdfToText, confirmBig }) {
 
   // 1. Plan : fichiers voulus par espace.
   const want = []; // { f, kind, source, folder, sync }
-  for (const [source, kind] of [['docunet', 'library'], ['lido', 'library'], ['fiche', 'fiche']]) {
+  for (const [source, kind] of [['docunet', 'library'], ['lido', 'library'], ['fiche', 'fiche']].filter(([, k]) => only.includes(k))) {
     for (const name of names(sets[source])) {
       const t = await tree(name); if (!t) continue;
       for (const f of t.files) {
@@ -77,7 +78,7 @@ async function run({ onStep, pdfToText, confirmBig }) {
       }
     }
   }
-  const local = (await db.listDocs()).filter((d) => d.sync);
+  const local = (await db.listDocs()).filter((d) => d.sync && only.includes(d.kind));
   const byKey = new Map(local.map((d) => [d.id, d]));
   const todo = want.filter((w) => { const d = byKey.get(docId(w)); return !d || d.driveMod !== w.f.modified || d.folder !== w.folder; });
   const bytes = todo.reduce((a, w) => a + (w.f.size || 0), 0);
@@ -113,7 +114,7 @@ async function run({ onStep, pdfToText, confirmBig }) {
   for (const d of local) if (!wanted.has(d.id) && readOk(d.sync)) { await db.deleteDoc(d.id); rep.removed++; }
 
   // 4. MRC : cartes calées pour l'onglet MRC.
-  for (const name of names(sets.mrc)) {
+  for (const name of only.includes('mrc') ? names(sets.mrc) : []) {
     const t = await tree(name); if (!t) continue;
     rep.mrc += await syncMrc(t.files, onStep, rep);
   }

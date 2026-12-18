@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.11';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.13';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -88,17 +88,16 @@ export function renderPrep(b, adName = (x) => x) {
   // En-tête
   const head = `<div class="ppv-head">
     <img class="logo" src="icons/icon-180.png" alt="">
-    ${L.map((l) => `<div class="hleg"><div>${esc(l.flight)} · ${esc(l.depIata || l.dep)} → ${esc(l.destIata || l.dest)}</div><b>${fmtZ(l.std).slice(0, 5)} → ${fmtZ(l.sta).slice(0, 5)}</b>
-      <small>STD / STA en Z · ${l.partial ? 'OFP non chargé' : `OFP Rev ${esc(l.ofpVersion || '?')} ${l.released === false ? 'provisoire' : 'final'}`}</small></div>`).join('')}
+    ${L.map((l) => `<div class="hleg"><div>${esc(l.flight)} · ${esc(l.depIata || l.dep)} → ${esc(l.destIata || l.dest)}</div><b>${fmtZ(l.std).slice(0, 5)}Z → ${fmtZ(l.sta).slice(0, 5)}Z</b></div>`).join('')}
     <div class="htv">${L.map((l, i) => { const t = l.trip ? hm(l.trip) : l.sta && l.std ? `${hm(new Date(l.sta - l.std).toISOString().slice(11, 16))} bloc` : '—'; return `<div><small>${L.length > 1 ? (i ? 'TEMPS DE VOL RETOUR' : 'TEMPS DE VOL ALLER') : 'TEMPS DE VOL'}</small><b>${t}</b></div>`; }).join('')}</div>
-    <div class="hreg"><b>${esc(A.reg || '')}</b><small>${esc(A.type === 'A20N' ? 'A320neo' : A.type || '')} · ${A.std ? esc(DATE.format(new Date(A.std))) : ''}</small></div></div>`;
+    <div class="hreg"><b>${esc(A.reg || '')}</b></div></div>`;
 
   // Tuiles
   const tiles = `<div class="tiles">
     <div class="tile fuel"><small>FUEL</small><table><tr><th></th><th>Mini (OFP)</th><th>Proposé</th></tr>
       ${cols.map((l, i) => `<tr><td>${i ? 'Retour' : 'Aller'}</td><td>${l.partial ? `<small>bloc prévu ${kg(l.fuel?.block)}</small>` : kg(b.fuel[l.flight]?.mini)}</td><td>${l.partial ? '<small class="nf">OFP retour à charger</small>' : `<b class="big2">${kg(b.fuel[l.flight]?.proposed)}</b>`}</td></tr>`).join('')}</table></div>
     <div class="tile"><small>🏠 DÉPART MAISON · ${esc(b.commuteLabel)} ${b.commute} min</small><b class="big2">${fmtLT(b.leaveHome, A.dep)} LT</b>
-      <div>→ check-in ${fmtLT(b.showUp, A.dep)} LT · STD ${fmtLT(A.std, A.dep)} LT (− 1 h 15)</div></div>
+      <div class="ckin">Check-in PPV <b>${fmtLT(b.showUp, A.dep)} LT</b></div></div>
     <div class="tile"><small>🛬 RETOUR MAISON</small><b class="big2">${fmtLT(b.home, L[L.length - 1].dest)} LT</b>
       <div>STA ${fmtZ(b.lastSta)} = ${fmtLT(b.lastSta, L[L.length - 1].dest)} LT + 30 min + ${b.commute} min${b.homeEta ? ` · sur ETA : ${fmtLT(b.homeEta, L[L.length - 1].dest)} LT` : ''}</div></div>
   </div>`;
@@ -107,10 +106,10 @@ export function renderPrep(b, adName = (x) => x) {
   const rep = b.report;
   const peq = rep?.crew?.length ? rep.crew.map((c) => `${esc(c.role)} <b>${esc(c.first)}</b>`).join(' · ') : (A.crew || []).map(esc).join(' · ');
   const mission = sec(1, 'MISSION') + L.map((l) => missionCard(l, b)).join('') + table([
-    row('PAX', (l) => (l.pax ? `<b class="big3">${esc(l.pax)}</b> ${l.paxDetail ? '· ' + esc(l.paxDetail) : ''}${l.ssr && Object.keys(l.ssr).length ? ' · ' + Object.entries(l.ssr).map(([k, n]) => `${n} ${k}`).join(' · ') : ''}` : NF)),
+    row('PAX', (l) => (l.pax ? `<b class="big3">${esc(l.pax)}</b> ${l.paxDetail ? '· ' + esc(l.paxDetail.replace(/enfants/, 'childs')) : ''}${l.ssr && Object.keys(l.ssr).length ? ' · ' + Object.entries(l.ssr).map(([k, n]) => `${n} ${k}`).join(' · ') : ''}` : NF)),
     row('Provenance avion', (l) => {
       if (l.partial) return `${esc(l.reg || A.reg || '')} après ${esc(A.flight)} (arrivée ${esc(A.dest)} prévue ${fmtZ(A.sta)})`;
-      return l.prev ? `${esc(l.prev.dep)} ${esc(city(l.prev.dep))}, ${esc(l.prev.flight)} (arrivée ${esc(l.dep)} ${fmtZ(l.prev.sta)}${l.prev.sta && l.std && l.std - l.prev.sta > 6 * 3600e3 ? ' la veille' : ''}) · fouille : <span class="nf">à confirmer</span>` : NF;
+      return l.prev ? `${esc(l.prev.dep)} ${esc(city(l.prev.dep))}, ${esc(l.prev.flight)} (arrivée ${esc(l.dep)} ${fmtZ(l.prev.sta)}${l.prev.sta && l.std && l.std - l.prev.sta > 6 * 3600e3 ? ' la veille' : ''})` : NF;
     }),
     [`<b>PEQ</b>`, `${peq || NF}${rep?.gate ? ` · poste départ <b>${esc(rep.gate)}</b>` : ''}`],
   ], H);
@@ -131,7 +130,7 @@ export function renderPrep(b, adName = (x) => x) {
   // 3 · NOTAM
   const MAIN = ['Départ', 'Arrivée', 'Dégagement', 'Dégagement en route'];
   const ROLE_LAB = { 'Départ': '', 'Arrivée': '', 'Dégagement': 'ALTN', 'Dégagement en route': 'ERA' };
-  const nItem = (n) => `<details class="nl${n.line?.key ? ' key' : ''}"><summary><small class="nid">${esc(n.id)}</small> ${n.line ? md(n.line.txt) : esc(n.fr)}</summary><pre>${esc(n.body)}</pre></details>`;
+  const nItem = (n) => `<details class="nl${n.line?.key ? ' key' : ''}"><summary>${n.line ? md(n.line.txt) : esc(n.fr)}</summary><pre>${esc(n.body)}</pre></details>`;
   const mainN = Object.entries(b.notams).filter(([k, x]) => MAIN.includes(x.role) && !k.startsWith('FIR'));
   const otherN = Object.entries(b.notams).filter(([k, x]) => !MAIN.includes(x.role) || k.startsWith('FIR'));
   const notams = sec(3, 'NOTAM', `${Object.values(b.notams).reduce((a, x) => a + x.list.length, 0)} NOTAM actifs pendant la journée`)
@@ -187,7 +186,7 @@ export function renderPrep(b, adName = (x) => x) {
   const esc8 = sec(8, 'FICHE ESCALE') + `<table class="pt"><tbody>${aoiAds.map((ad) => {
     const s = b.station?.[ad];
     if (!s) return `<tr><td class="lab"><b>${esc(ad)}</b></td><td colspan="2">${NF}</td></tr>`;
-    const gate = rep?.gate && ad === A.dep ? `Poste <b>${esc(rep.gate)}</b> (Flight Report)` : `Poste : ${NF}`;
+    const gate = rep?.gate && ad === A.dep ? `Poste <b>${esc(rep.gate)}</b>` : null;
     const comp = (b.company?.[ad] || []).filter((n) => !/^CO/.test(n.id) || !/STATION INFO/.test(n.body)).slice(0, 3);
     return `<tr><td class="lab"><b>${esc(ad)} · ${esc(city(ad).toUpperCase())}</b></td><td>${bul([
       `Handling <b>${v(s.handling)}</b> · ACARS ${v(s.acars)}`,
@@ -211,14 +210,19 @@ export function renderPrep(b, adName = (x) => x) {
   const fuel = sec(10, 'FUEL', 'chapitre clé') + table([
     row('Fuel prévu', (l) => (l.partial ? `bloc prévu ${kg(l.fuel?.block)} kg <small class="nf">(OFP retour à charger)</small>` : `<b class="big3">${kg(l.fuel?.tof)} kg</b> plan TOF <small>(block ${kg(l.fuel?.block)} · trip ${kg(l.fuel?.trip)} · CONT ${kg(l.fuel?.cont)}${l.contType ? ' ' + esc(l.contType) : ''} · ALTN ${esc(l.altn || '')} ${kg(l.fuel?.altn)} · final ${kg(l.fuel?.final)})</small>`)),
     row('Fuel proposé', (l) => { const f = b.fuel[l.flight]; return f?.proposed ? `<b class="huge">${kg(f.proposed)} kg</b>${f.add ? ` <span class="tag warn">+${kg(f.add)} kg</span>` : ' <span class="tag ok">= OFP</span>'}` : NF; }),
-    row('Raison', (l) => { const f = b.fuel[l.flight]; return f?.reason ? esc(f.reason) : esc((f?.lines || []).join(' ')); }),
+    row('Menaces', (l) => {
+      const f = b.fuel[l.flight];
+      if (!f?.threats) return f?.reason ? esc(f.reason) : esc((f?.lines || []).join(' '));
+      return f.threats.length ? f.threats.map((t) => `<div class="fthr ${LEVEL[t.level] || 'lo'}"><b>${esc(t.title)}</b>${t.kg ? ` <span class="tag warn">+${kg(t.kg)} kg</span>` : ''}<div>${esc(t.why)}</div></div>`).join('')
+        : '<div class="fthr lo"><b>Aucune menace carburant identifiée</b><div>Carburant OFP suffisant.</div></div>';
+    }),
   ], H);
 
   // 11 · BRIEFING PNC
   const wA = W[A.flight] || {};
   const trip = A.trip ? A.trip.replace(/^(\d{2}):?(\d{2})$/, (m, h, mi) => `${+h} h ${mi}`) : null;
   const pnc = sec(11, 'BRIEFING PNC') + table([
-    ['<b>Avion</b>', `${esc(A.reg || '')} ${A.prev ? `arrive de ${esc(city(A.prev.dep))} (${esc(A.prev.flight)}) à ${fmtLT(A.prev.sta, A.dep)} LT` : ''} · fouille : <span class="nf">à confirmer</span>`],
+    ['<b>Avion</b>', `${esc(A.reg || '')} ${A.prev ? `arrive de ${esc(city(A.prev.dep))} (${esc(A.prev.flight)}) à ${fmtLT(A.prev.sta, A.dep)} LT` : ''}`],
     ['<b>Vol</b>', `${trip ? trip + ' de vol' : NF} · ${A.pax ? esc(A.pax) + ' PAX' : 'PAX ' + NF}${rep?.gate ? ` · poste ${esc(A.depIata || A.dep)} <b>${esc(rep.gate)}</b>` : ''} · créneau ${NF}`],
     ['<b>Météo</b>', [wA.dep && `${esc(city(A.dep))} : ${esc(wA.dep.short || 'RAS')}`, wA.dest && `${esc(city(A.dest))} : ${esc(wA.dest.short || 'RAS')}`, wA.altn && `${esc(city(A.altn))} : ${esc(wA.altn.short || 'RAS')}`].filter(Boolean).join('. ') + '.'],
     ['<b>Turbulence</b>', NF],
@@ -274,20 +278,46 @@ export function renderPrep(b, adName = (x) => x) {
   const enr = sec(13, 'TERRAINS EN ROUTE') + L.filter((l) => !l.partial).map((l, li, arr) => {
     const e = b.enroute?.[l.flight] || { rows: [], dropped: [] };
     const rowsH = (rows) => rows.map((r) => `<tr><td class="lab"><b class="adc">${esc(r.ad)}</b>${r.role ? ` <b>${r.role}</b>` : ''}</td>
-      <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? stab(r.tafWin) : b.wxAll?.[r.ad]?.taf ? `<small class="muted">TAF complet :</small><br class="tb"> ${stab(b.wxAll[r.ad].taf.replace(/^TAF [A-Z]{4} /, ''))}` : NF}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(`${apchShort(r.plan.apch)} ${r.plan.rwy}`.trim())}</b>${r.plan.apch && r.plan.apch !== apchShort(r.plan.apch) ? ` <small>${esc(r.plan.apch)}</small>` : ''}` : NF}</td></tr>`).join('');
+      <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? 'TAF ' + stab(r.tafWin) : ''}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(`${apchShort(r.plan.apch)} ${r.plan.rwy}`.trim())}</b>${r.plan.apch && r.plan.apch !== apchShort(r.plan.apch) ? ` <small>${esc(r.plan.apch)}</small>` : ''}` : NF}</td></tr>`).join('');
     const enRows = e.rows.filter((r) => !r.role), alt = e.rows.filter((r) => r.role);
     return `<table class="pt wx"><thead><tr><th>Terrain</th><th>TAF au passage (OFP ${esc(l.ofpVersion || '?')})</th><th>QFU · approche</th></tr></thead><tbody>
-      <tr class="grp"><td colspan="3">${L.length > 1 ? (l === L[0] ? 'ALLER ' : 'RETOUR ') : ''}${esc(l.flight)} · terrains devant ou à côté de la route</td></tr>${rowsH(enRows)}
+      <tr class="grp"><td colspan="3">${L.length > 1 ? (l === L[0] ? 'ALLER ' : 'RETOUR ') : ''}${esc(l.flight)}</td></tr>${rowsH(enRows)}
       ${alt.length ? `<tr class="grp"><td colspan="3">ALTN ET ERA</td></tr>${rowsH(alt)}` : ''}</tbody></table>
 `;
   }).join('') + (R?.partial ? `<p class="note">RETOUR ${esc(R.flight)} : non traité, dossier non chargé.</p>` : '');
 
-  return `${head}${tiles}
+  return prune(`${head}${tiles}
     ${part('PARTIE 1 · DISPATCH', b.tzLine)}
-    ${mission}${tech}${notams}${meteo}${fr24}${tsv}${aoi}${esc8}${tem}${fuel}${pnc}
+    ${mission}${tech}${notams}${meteo}${rep?.crew?.length ? tsv : ''}${aoi}${esc8}${tem}${fuel}${pnc}
     ${part('PARTIE 2 · IN-FLIGHT')}
-    ${fms}${enr}
-    <p class="note">« non trouvé » = absent du dossier ou nécessite le réseau (Flightradar24, ATIS, captures IAC/AFC). ${esc(b.files.join(' + '))} · ${b.pages} p. · préparé le ${new Date(b.createdAt).toLocaleString('fr-FR')}. Document d'aide : le dossier de vol officiel et les manuels en vigueur font foi.</p>`;
+    ${fms}${enr}`);
+}
+
+// Élagage : rien de « non trouvé », pas de petites notes. Une puce, une ligne ou un tableau sans donnée disparaît ;
+// les sections sont renumérotées.
+function prune(html) {
+  if (typeof DOMParser === 'undefined') return html;
+  const doc = new DOMParser().parseFromString(`<div id="r">${html}</div>`, 'text/html');
+  const root = doc.getElementById('r');
+  root.querySelectorAll('p.note').forEach((e) => e.remove());
+  const empty = (el) => !el.textContent.replace(/[\s·:,;()–—-]+/g, '');
+  root.querySelectorAll('span.nf').forEach((sp) => {
+    if (!/^non trouvé$/.test(sp.textContent.trim())) return;
+    const li = sp.closest('li');
+    if (li) { li.remove(); return; }
+    const td = sp.closest('td');
+    sp.remove();
+    if (td && !td.classList.contains('lab') && empty(td)) td.innerHTML = '';
+  });
+  root.querySelectorAll('ul.b').forEach((u) => { if (!u.querySelector('li')) u.remove(); });
+  root.querySelectorAll('table.pt tbody tr').forEach((tr) => {
+    const tds = [...tr.children].filter((td) => !td.classList.contains('lab'));
+    if (tds.length && tds.every(empty) && !tr.classList.contains('grp')) tr.remove();
+  });
+  root.querySelectorAll('table.pt').forEach((t) => { if (!t.querySelector('tbody tr')) t.remove(); });
+  let n = 0;
+  root.querySelectorAll('.sec > span').forEach((sp) => { sp.textContent = sp.textContent.replace(/^\d+ ·/, `${++n} ·`); });
+  return root.innerHTML;
 }
 
 function uniqBy(a, f) { const s = new Set(); return a.filter((x) => !s.has(f(x)) && s.add(f(x))); }

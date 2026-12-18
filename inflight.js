@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.11';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.11';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.13';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.13';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.11.11';
+import { rwyPlan } from './rwy.js?v=0.11.13';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -271,17 +271,28 @@ function drawDynamic(P) {
     pv = cur;
   }
   const near = (a) => a.sort((x, y) => Math.max(0, -x.m, x.m - total) - Math.max(0, -y.m, y.m - total))[0];
-  const where = (ev) => (ev.m <= 0 ? `au sol ${leg.dep}` : ev.m >= total ? `au sol ${leg.dest}` : `en vol FL${String(ev.fl).padStart(3, '0')}`);
+  // En vol : distance au point du log de nav le plus proche, niveau et phase (montée / croisière / descente).
+  const where = (m) => {
+    if (m <= 0) return `au sol ${leg.dep}`;
+    if (m >= total) return `au sol ${leg.dest}`;
+    const [la, lo] = posAt(leg, times, m);
+    const here = L.latLng(la, lo);
+    let best = null;
+    leg.navPts.forEach((p, i) => { if (!/^[A-Z0-9]{2,5}$/.test(p.id || '')) return; const d = here.distanceTo(L.latLng(p.lat, p.lon)) / 1852; if (!best || d < best.d) best = { p, i, d, t: times[i] }; });
+    const fl = flAt(leg, times, m), fa = flAt(leg, times, m - 2), fb = flAt(leg, times, m + 2);
+    const ph = fb > fa + 5 ? 'en montée, passant' : fb < fa - 5 ? 'en descente, passant' : 'en croisière,';
+    const pos = best ? (best.d < 3 ? `à la verticale de ${best.p.id}` : `${Math.round(best.d)} NM ${m < best.t ? 'avant' : 'après'} ${best.p.id}`) : '';
+    return `${pos} · ${ph} FL${String(fl).padStart(3, '0')}`;
+  };
   const tw = (ev) => (Math.abs(ev.la) >= 30 ? 30 : 15);
   const r = near(rises), st = near(sets);
   const T = (m) => `<b>${Z(t0 + m * MIN)}</b>`;
-  const sNow = sunAt(P.offset);
+  const C = (k, m) => `<td><small>${k}</small>${T(m)}<small class="sw">${where(m)}</small></td>`;
   P.el.querySelector('.if-info').innerHTML = `
     <table class="pt sun2"><tbody>
-      <tr><td class="lab"><b>☀︎ Lever</b></td>${r ? `<td><small>Premières lueurs</small>${T(r.m - tw(r))}</td><td><small>Soleil visible</small>${T(r.m)}<small>${where(r)}</small></td><td><small>Jour</small>${T(r.m + tw(r))}</td>` : '<td colspan="3">pas de lever autour du vol</td>'}</tr>
-      <tr><td class="lab"><b>☾ Coucher</b></td>${st ? `<td><small>Disque disparaît</small>${T(st.m)}<small>${where(st)}</small></td><td><small>Nuit noire</small>${T(st.m + tw(st))}</td><td></td>` : '<td colspan="3">pas de coucher autour du vol</td>'}</tr>
-    </tbody></table>
-    <p class="sunnow">Au curseur, ${Z(t0 + P.offset * MIN)}${sNow.fl ? ` · FL${String(sNow.fl).padStart(3, '0')}` : ''} : soleil <b>${sNow.e >= 0 ? '+' : '−'}${Math.abs(sNow.e).toFixed(1)}°</b> ${sNow.e >= H0 ? "au-dessus de l'horizon" : "sous l'horizon"}</p>`;
+      ${r ? `<tr><td class="lab"><b>☀︎ Lever</b></td>${C('Premières lueurs', r.m - tw(r))}${C('Soleil visible', r.m)}${C('Jour', r.m + tw(r))}</tr>` : ''}
+      ${st ? `<tr><td class="lab"><b>☾ Coucher</b></td>${C('Disque disparaît', st.m)}${C('Nuit noire', st.m + tw(st))}<td></td></tr>` : ''}
+    </tbody></table>`;
   syncCtl(P);
 }
 
