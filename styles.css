@@ -114,3 +114,7 @@ details pre { white-space:pre-wrap; font:12px/1.35 ui-monospace, Menlo, monospac
 .wxr { margin-left:auto; font-size:13px; }
 .wxc .mono { margin-top:2px; }
 #resetBtn { border:0; border-radius:8px; padding:8px 12px; background:var(--warn); color:#fff; font-size:14px; }
+/* ---- Onglet MRC (appli MRC intégrée) ---- */
+body.mrcOn main { max-width:none; padding:0; }
+body.mrcOn #errors { display:none; }
+#mrcFrame { display:block; width:100%; height:calc(100dvh - 120px - env(safe-area-inset-top)); border:0; background:#0c130f; }

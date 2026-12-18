@@ -1,13 +1,13 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.6.0';
-import * as db from './db.js?v=0.6.0';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.6.0';
-import { isAvioBook } from './aviobook.js?v=0.6.0';
-import { buildPreparation } from './prep.js?v=0.6.0';
-import { renderPrep } from './render.js?v=0.6.0';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.7.0';
+import * as db from './db.js?v=0.7.0';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.7.0';
+import { isAvioBook } from './aviobook.js?v=0.7.0';
+import { buildPreparation } from './prep.js?v=0.7.0';
+import { renderPrep } from './render.js?v=0.7.0';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.6.0';
+export const APP_VERSION = '0.7.0';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -44,6 +44,10 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   b.classList.add('active');
   $('#' + b.dataset.tab).classList.add('active');
   if (b.dataset.tab === 'settings') showStorage();
+  document.body.classList.toggle('mrcOn', b.dataset.tab === 'mrc');
+  const f = $('#mrcFrame');
+  if (b.dataset.tab === 'mrc' && !f.src) f.src = 'mrc/index.html?v=' + APP_VERSION;
+  if (b.dataset.tab === 'mrc') fitMrc();
 }));
 
 // --- Lecture PDF ----------------------------------------------------------
@@ -261,3 +265,11 @@ document.querySelector('#resetBtn')?.addEventListener('click', async () => {
   await db.kvSet('lastBriefing', null);
   location.replace(location.pathname + '?r=' + Date.now());
 });
+
+// L'onglet MRC occupe toute la hauteur restante de l'écran.
+function fitMrc() {
+  const f = document.querySelector('#mrcFrame');
+  if (f && document.body.classList.contains('mrcOn')) f.style.height = Math.max(300, innerHeight - f.getBoundingClientRect().top) + 'px';
+}
+addEventListener('resize', fitMrc);
+addEventListener('orientationchange', () => setTimeout(fitMrc, 300));

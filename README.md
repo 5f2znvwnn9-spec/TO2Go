@@ -3,6 +3,7 @@
 Application web de préparation de vol **hors ligne** pour iPhone et iPad.
 
 - **Briefing** : importer un ou deux dossiers AvioBook (aller + retour). L'appli sort une préparation au format des briefings PPV : mission, PAX, technique, NOTAM, météo au créneau utile, fuel proposé, FMS, TEM.
+- **MRC** : l'appli MRC v7.1 (cartes calées, position GPS, STAR) intégrée en onglet, aux couleurs de TO2Go.
 - **Bibliothèque** : dossiers AOI, MRC, AFC, MANEX et Autres pour stocker manuels et cartes dans l'appli, avec recherche plein texte, consultable sans réseau.
 - Tout est lu et stocké **sur l'appareil**. Aucun dossier de vol ni document de la compagnie n'est envoyé sur Internet ou sur GitHub.
 
