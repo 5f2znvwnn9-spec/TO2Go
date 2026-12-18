@@ -6,8 +6,12 @@ const API = 'https://www.googleapis.com/drive/v3';
 const FOLDER = 'application/vnd.google-apps.folder';
 
 let token = null, tokenExp = 0, tokenClient = null, gisLoading = null;
+// Jeton gardé sur l'appareil jusqu'à son expiration (1 h) : la synchro automatique au démarrage n'ouvre pas de fenêtre.
+try { const t = JSON.parse(localStorage.getItem('gTok') || 'null'); if (t && t.exp > Date.now()) { token = t.token; tokenExp = t.exp; } } catch { /* rien */ }
 
-export const clientId = () => (localStorage.getItem('gClientId') || '').trim();
+// ID client OAuth « Web » de TO2Go (public, lié à l'origine GitHub Pages) ; modifiable dans Réglages.
+const DEFAULT_CLIENT_ID = '432481639687-vio4sacm88d8o6dskb9hq09nck3glcut.apps.googleusercontent.com';
+export const clientId = () => (localStorage.getItem('gClientId') || '').trim() || DEFAULT_CLIENT_ID;
 export const folderNames = () => (localStorage.getItem('gFolders') || 'Manuel de route, Accès').split(',').map((x) => x.trim()).filter(Boolean);
 export const isConnected = () => !!token && Date.now() < tokenExp;
 export const wasConnected = () => localStorage.getItem('gConnected') === '1';
@@ -35,6 +39,7 @@ export async function connect({ silent = false } = {}) {
         if (r.error) return reject(new Error(r.error_description || r.error));
         token = r.access_token; tokenExp = Date.now() + (r.expires_in - 60) * 1000;
         localStorage.setItem('gConnected', '1');
+        localStorage.setItem('gTok', JSON.stringify({ token, exp: tokenExp }));
         resolve(true);
       },
       error_callback: (e) => reject(new Error(e?.message || e?.type || 'connexion refusée')),
@@ -44,7 +49,7 @@ export async function connect({ silent = false } = {}) {
 }
 export function disconnect() {
   if (token && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(token, () => {});
-  token = null; tokenExp = 0; localStorage.removeItem('gConnected');
+  token = null; tokenExp = 0; localStorage.removeItem('gConnected'); localStorage.removeItem('gTok');
 }
 
 async function api(path, params = {}, as = 'json') {
@@ -52,7 +57,7 @@ async function api(path, params = {}, as = 'json') {
   const u = new URL(API + path);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   const r = await fetch(u, { headers: { Authorization: `Bearer ${token}` } });
-  if (r.status === 401) { token = null; throw new Error('Session Google expirée : reconnecte-toi.'); }
+  if (r.status === 401) { token = null; localStorage.removeItem('gTok'); throw new Error('Session Google expirée : reconnecte-toi.'); }
   if (!r.ok) throw new Error(`Google Drive ${r.status}`);
   return as === 'blob' ? r.blob() : r.json();
 }
@@ -107,4 +112,32 @@ export async function search(text) {
   const ids = new Set(docs.map((d) => d.id));
   const r = await api('/files', { q: `fullText contains '${q(text)}' and trashed = false`, fields: FIELDS, pageSize: '100', includeItemsFromAllDrives: 'true', supportsAllDrives: 'true' });
   return r.files.filter((f) => ids.has(f.id)).map((f) => docs.find((d) => d.id === f.id));
+}
+
+// --- Synchronisation : un dossier Drive par son nom (espaces ignorés) et toute son arborescence.
+export async function findFolder(name) {
+  const want = name.trim().toLowerCase();
+  const words = want.split(/\s+/).filter(Boolean);
+  const hits = await listAll(`${words.map((w) => `name contains '${q(w)}'`).join(' and ')} and mimeType = '${FOLDER}' and trashed = false`);
+  return hits.find((f) => f.name.trim().toLowerCase() === want) || null;
+}
+// Tous les fichiers sous un dossier : [{ id, name, mimeType, size, modified, path: ['MANEX A', 'Chap 1'] }].
+export async function listTree(root, maxDepth = 8) {
+  const out = [];
+  let level = [{ ...root, path: [] }], depth = 0;
+  while (level.length && depth < maxDepth) {
+    const next = [];
+    for (let i = 0; i < level.length; i += 20) {
+      const chunk = level.slice(i, i + 20);
+      const kids = await listAll(`(${chunk.map((f) => `'${f.id}' in parents`).join(' or ')}) and trashed = false`);
+      for (const k of kids) {
+        const parent = chunk.find((f) => k.parents?.includes(f.id));
+        const path = parent ? parent.path : [];
+        if (k.mimeType === FOLDER) next.push({ ...k, path: [...path, k.name.trim()] });
+        else out.push({ id: k.id, name: k.name, mimeType: k.mimeType, size: +k.size || 0, modified: k.modifiedTime, path });
+      }
+    }
+    level = next; depth++;
+  }
+  return out;
 }
