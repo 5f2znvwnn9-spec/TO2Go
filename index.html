@@ -16,7 +16,7 @@
 </head>
 <body>
   <header>
-    <h1>TO2Go <small id="hver" style="font-size:11px;opacity:.8">v0.9.5</small></h1>
+    <h1>TO2Go <small id="hver" style="font-size:11px;opacity:.8">v0.9.6</small></h1>
     <span id="net" class="pill">…</span>
   </header>
 
@@ -57,7 +57,7 @@
     <section id="mrc" class="tab"><iframe id="mrcFrame" title="MRC" allow="geolocation; screen-wake-lock; fullscreen"></iframe></section>
 
     <section id="library" class="tab">
-      <div id="libSources" class="seg"><button data-src="docunet">Docunet</button><button data-src="lido">Lido</button></div>
+      <div id="libSources" class="seg"><button data-src="docunet">Docunet</button><button data-src="lido">Lido</button><button data-src="drive">Drive ☁</button></div>
       <div id="libFolders" class="chips"></div>
       <p class="muted small">Nomme chaque carte « OACI TYPE », par ex. <b>LFPO MRC</b>, <b>LFPO AOI</b>, <b>LMML AFC</b> : l'appli la classe toute seule et la propose dans Dispatch et In-Flight.</p>
       <label class="drop">
@@ -96,6 +96,11 @@
       <p class="muted">Sert aux heures « départ maison » et « retour maison » du briefing.</p>
       <label>Durée (min) <input id="commuteMin" type="number" min="0" max="240" inputmode="numeric" style="width:80px"></label>
       <label>Moyen <input id="commuteLabel" type="text" placeholder="métro 14" style="width:140px"></label>
+      <h2>Google Drive (en ligne)</h2>
+      <p class="muted">Avec du réseau, la Bibliothèque lit aussi tes dossiers Google Drive ; hors ligne, elle n'utilise que les documents de l'appareil.</p>
+      <label>ID client Google <input id="gClientId" type="text" placeholder="…apps.googleusercontent.com" style="width:100%;max-width:420px"></label>
+      <label>Dossiers Drive <input id="gFolders" type="text" style="width:100%;max-width:420px"></label>
+      <div><button id="gConnect">Connecter Google Drive</button> <button id="gDisconnect" class="ghost">Déconnecter</button> <span id="gState" class="muted"></span></div>
       <h2>Logons CPDLC par FIR</h2>
       <p class="muted">D'après le manuel de route : une ligne par FIR, « FIR LOGON » (ex. « LIMM LIMM »). Affiché dans les bulles d'entrée de FIR de l'In-Flight.</p>
       <textarea id="cpdlcLogons" rows="6" style="width:100%;max-width:360px;font:14px ui-monospace,Menlo,monospace" placeholder="LFFF ....&#10;LSAG ....&#10;LIMM ....&#10;LIRR ....&#10;LMMM ...."></textarea>
@@ -108,6 +113,6 @@
     </section>
   </main>
 
-  <script type="module" src="app.js?v=0.9.5"></script>
+  <script type="module" src="app.js?v=0.9.6"></script>
 </body>
 </html>

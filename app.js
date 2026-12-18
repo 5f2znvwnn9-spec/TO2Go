@@ -1,14 +1,15 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.5';
-import * as db from './db.js?v=0.9.5';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.5';
-import { isAvioBook } from './aviobook.js?v=0.9.5';
-import { buildPreparation } from './prep.js?v=0.9.5';
-import { renderPrep } from './render.js?v=0.9.5';
-import { openInflight } from './inflight.js?v=0.9.5';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.6';
+import * as db from './db.js?v=0.9.6';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.6';
+import { isAvioBook } from './aviobook.js?v=0.9.6';
+import { buildPreparation } from './prep.js?v=0.9.6';
+import { renderPrep } from './render.js?v=0.9.6';
+import { openInflight } from './inflight.js?v=0.9.6';
+import * as drive from './drive.js?v=0.9.6';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.5';
+export const APP_VERSION = '0.9.6';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -278,18 +279,68 @@ const docKey = (name) => {
 const LIDO_TYPES = ['MRC', 'AFC', 'IAC', 'SID', 'STAR', 'ADC', 'GND'];
 const srcOf = (d) => d.source || (LIDO_TYPES.includes(docKey(d.name)?.type || d.folder) ? 'lido' : 'docunet');
 const folderOf = (d) => docKey(d.name)?.type || d.folder || 'Autres';
-const BASE_FOLDERS = { docunet: ['MANEX', 'AOI'], lido: ['MRC', 'AFC'] };
+const BASE_FOLDERS = { docunet: ['MANEX', 'AOI'], lido: ['MRC', 'AFC'], drive: [] };
 let currentSrc = localStorage.getItem('libSrc') || 'docunet';
 let currentFolder = localStorage.getItem('libFolder') || 'Tous';
 function renderFolders(docs) {
   document.querySelectorAll('#libSources [data-src]').forEach((b) => b.classList.toggle('active', b.dataset.src === currentSrc));
+  document.querySelector('#library .drop').style.display = currentSrc === 'drive' ? 'none' : '';
   const folders = [...new Set([...BASE_FOLDERS[currentSrc], ...docs.map(folderOf)])];
   if (currentFolder !== 'Tous' && !folders.includes(currentFolder)) currentFolder = 'Tous';
   const count = (f) => docs.filter((d) => f === 'Tous' || folderOf(d) === f).length;
   $('#libFolders').innerHTML = ['Tous', ...folders].map((f) => `<button data-folder="${esc(f)}" class="${f === currentFolder ? 'active' : ''}">${esc(f)} <small>${count(f)}</small></button>`).join('');
-  $('#libTarget').textContent = `${currentSrc === 'lido' ? 'Lido' : 'Docunet'}${currentFolder === 'Tous' ? '' : ' · ' + currentFolder}`;
+  $('#libTarget').textContent = `${currentSrc === 'lido' ? 'Lido' : currentSrc === 'drive' ? 'Drive' : 'Docunet'}${currentFolder === 'Tous' ? '' : ' · ' + currentFolder}`;
 }
+// Espace « Drive » : dossiers Google Drive, consultables avec du réseau.
+let driveFolder = 'Tous';
+async function refreshDrive() {
+  renderFolders([]);
+  $('#libFolders').innerHTML = '';
+  const box = $('#libList');
+  if (!navigator.onLine) { box.innerHTML = '<li class="muted">Pas de réseau : Drive indisponible. Utilise Docunet et Lido (documents de l\'appareil).</li>'; return; }
+  if (!drive.clientId()) { box.innerHTML = '<li class="muted">Renseigne l\'ID client Google dans Réglages pour activer Drive.</li>'; return; }
+  if (!drive.isConnected()) { box.innerHTML = '<li><div class="grow">Google Drive non connecté.</div><button data-gconnect="1">Se connecter</button></li>'; return; }
+  box.innerHTML = '<li class="muted">Lecture du Drive…</li>';
+  try {
+    const all = await drive.listDocs();
+    const tops = [...new Set(all.map((d) => d.folder.split(' / ')[0]))];
+    if (driveFolder !== 'Tous' && !tops.includes(driveFolder)) driveFolder = 'Tous';
+    $('#libFolders').innerHTML = ['Tous', ...tops].map((f) => `<button data-dfolder="${esc(f)}" class="${f === driveFolder ? 'active' : ''}">${esc(f)} <small>${all.filter((d) => f === 'Tous' || d.folder.split(' / ')[0] === f).length}</small></button>`).join('');
+    const docs = all.filter((d) => driveFolder === 'Tous' || d.folder.split(' / ')[0] === driveFolder);
+    box.innerHTML = docs.map((d) => `<li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(d.folder)}${d.size ? ' · ' + fmtSize(d.size) : ''}</div></div>
+      <button data-gopen="${esc(d.id)}">Ouvrir</button><button class="ghost" data-gkeep="${esc(d.id)}" title="Garder hors ligne dans la Bibliothèque">⬇</button></li>`).join('')
+      || `<li class="muted">Aucun fichier trouvé dans les dossiers « ${esc(drive.folderNames().join(' », « '))} ».</li>`;
+  } catch (err) { box.innerHTML = `<li class="muted">Drive : ${esc(err.message)}</li>`; }
+}
+async function driveFile(id) { return (await drive.listDocs()).find((d) => d.id === id); }
+async function openDrive(id) {
+  const w = window.open('', '_blank');
+  try { const blob = await drive.getBlob(await driveFile(id)); const u = URL.createObjectURL(blob); if (w) w.location = u; else window.open(u, '_blank'); }
+  catch (err) { if (w) w.close(); showError(err, 'Drive'); }
+}
+async function keepDrive(id) {
+  const f = await driveFile(id);
+  $('#libStatus').textContent = `Téléchargement de ${f.name}…`;
+  const blob = await drive.getBlob(f);
+  const file = new File([blob], /\.pdf$/i.test(f.name) ? f.name : f.name + '.pdf', { type: 'application/pdf' });
+  const pages = await pdfToText(file, (n, t) => { $('#libStatus').textContent = `Indexation ${f.name} : page ${n}/${t}`; });
+  const k = docKey(f.name);
+  await db.addDoc({ id: 'g-' + f.id, kind: 'library', source: LIDO_TYPES.includes(k?.type) ? 'lido' : 'docunet', folder: k?.type || f.folder.split(' / ')[0], name: file.name, size: file.size, pages: pages.length, added: Date.now(), driveId: f.id }, file, pages);
+  $('#libStatus').textContent = `${f.name} gardé hors ligne (${LIDO_TYPES.includes(k?.type) ? 'Lido' : 'Docunet'}).`;
+}
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-gopen],[data-gkeep],[data-gconnect],[data-dfolder]');
+  if (!t) return;
+  try {
+    if (t.dataset.gopen) await openDrive(t.dataset.gopen);
+    if (t.dataset.gkeep) await keepDrive(t.dataset.gkeep);
+    if (t.dataset.gconnect) { await drive.connect(); refreshLibrary(); }
+    if (t.dataset.dfolder) { driveFolder = t.dataset.dfolder; refreshDrive(); }
+  } catch (err) { showError(err, 'Drive'); }
+});
+
 async function refreshLibrary() {
+  if (currentSrc === 'drive') return refreshDrive();
   const all = (await db.listDocs('library')).filter((d) => srcOf(d) === currentSrc);
   renderFolders(all);
   const docs = all.filter((d) => currentFolder === 'Tous' || folderOf(d) === currentFolder);
@@ -340,10 +391,17 @@ $('#libInput').addEventListener('change', async (e) => {
 async function adDocs() {
   const out = {};
   for (const d of await db.listDocs('library')) { const k = docKey(d.name); if (k) (out[k.icao] ||= []).push({ id: d.id, type: k.type, name: d.name }); }
+  // En ligne : cartes « OACI TYPE » du Drive qui ne sont pas déjà sur l'appareil.
+  if (navigator.onLine && drive.isConnected()) {
+    for (const f of await drive.listDocs().catch(() => [])) {
+      const k = docKey(f.name);
+      if (k && !(out[k.icao] || []).some((x) => x.type === k.type)) (out[k.icao] ||= []).push({ gid: f.id, type: k.type, name: f.name });
+    }
+  }
   for (const v of Object.values(out)) v.sort((a, b) => a.type.localeCompare(b.type));
   return out;
 }
-const adDocButtons = (list) => (list || []).map((x) => `<button class="link" data-open="${x.id}">📄 ${esc(x.type)}</button>`).join(' ');
+const adDocButtons = (list) => (list || []).map((x) => (x.gid ? `<button class="link" data-gopen="${esc(x.gid)}">☁ ${esc(x.type)}</button>` : `<button class="link" data-open="${x.id}">📄 ${esc(x.type)}</button>`)).join(' ');
 
 async function openDoc(id, page) {
   const blob = await db.getBlob(id);
@@ -365,12 +423,18 @@ $('#libSearch').addEventListener('input', (e) => {
     const q = e.target.value;
     const hits = await db.search(q);
     $('#libList').style.display = q.trim().length >= 2 ? 'none' : '';
-    $('#libResults').innerHTML = hits.map((h) => {
+    const local = hits.map((h) => {
       const s = h.snippet;
       return `<li><div class="grow"><div>${esc(h.doc.name)} · p. ${h.page}</div>
         <div class="sub">…${esc(s.slice(0, h.at))}<mark>${esc(s.slice(h.at, h.at + h.len))}</mark>${esc(s.slice(h.at + h.len))}…</div></div>
         <button data-open="${h.doc.id}" data-page="${h.page}">Ouvrir</button></li>`;
-    }).join('') || (q.trim().length >= 2 ? '<li class="muted">Aucun résultat.</li>' : '');
+    }).join('');
+    $('#libResults').innerHTML = local || (q.trim().length >= 2 ? '<li class="muted">Aucun résultat sur l\'appareil.</li>' : '');
+    // Avec du réseau et Drive connecté : résultats Google Drive en plus.
+    if (q.trim().length >= 3 && navigator.onLine && drive.isConnected()) {
+      const gh = await drive.search(q.trim()).catch(() => []);
+      if (e.target.value === q && gh.length) $('#libResults').insertAdjacentHTML('beforeend', gh.map((d) => `<li><div class="grow"><div>☁ ${esc(d.name)}</div><div class="sub">Drive · ${esc(d.folder)}</div></div><button data-gopen="${esc(d.id)}">Ouvrir</button></li>`).join(''));
+    }
   }, 250);
 });
 refreshLibrary();
@@ -477,4 +541,16 @@ refreshFiches();
   const ta = $('#cpdlcLogons');
   ta.value = localStorage.getItem('cpdlcLogons') || '';
   $('#cpdlcSave').addEventListener('click', () => { localStorage.setItem('cpdlcLogons', ta.value); $('#cpdlcState').textContent = 'Enregistré.'; });
+}
+
+// Google Drive : réglages et connexion.
+{
+  const id = $('#gClientId'), fo = $('#gFolders');
+  id.value = drive.clientId(); fo.value = drive.folderNames().join(', ');
+  const state = () => { $('#gState').textContent = !drive.clientId() ? 'ID client à renseigner.' : drive.isConnected() ? 'Connecté.' : navigator.onLine ? 'Non connecté.' : 'Hors ligne : Bibliothèque de l\'appareil.'; };
+  id.addEventListener('change', () => { localStorage.setItem('gClientId', id.value.trim()); state(); });
+  fo.addEventListener('change', () => { localStorage.setItem('gFolders', fo.value); state(); });
+  $('#gConnect').addEventListener('click', async () => { try { localStorage.setItem('gClientId', id.value.trim()); await drive.connect(); } catch (err) { showError(err, 'Google Drive'); } state(); });
+  $('#gDisconnect').addEventListener('click', () => { drive.disconnect(); state(); });
+  state();
 }
