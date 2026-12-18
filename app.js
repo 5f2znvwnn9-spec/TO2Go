@@ -1,6 +1,8 @@
 import * as pdfjs from './vendor/pdf.min.mjs';
 import * as db from './db.js';
-import { buildBriefing } from './briefing.js';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js';
+const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
+const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -60,24 +62,87 @@ $('#dossierInput').addEventListener('change', async (e) => {
   e.target.value = '';
 });
 
+const dash = (v) => (v == null || v === '' ? '—' : esc(v));
+const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
+  <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const docBtn = (kw) => (kw ? ` <button class="link" data-libsearch="${esc(kw)}">📖 ${esc(kw)}</button>` : '');
+
 function renderBriefing(b) {
-  const alerts = b.alerts.length
-    ? b.alerts.map((a) => `<li><span class="tag">${esc(a.type)}</span> <b>${esc(a.ad)}</b> ${esc(a.label)}</li>`).join('')
-    : '<li class="muted">Aucun point d\'attention détecté automatiquement.</li>';
+  if (b.version !== 2) return;
+  const L = b.legs;
+  const prog = L.length ? table(['', ...L.map((l) => `${esc(l.flight)} ${esc(l.dep)} → ${esc(l.dest)}`)], [
+    ['STD / ETOT', ...L.map((l) => `${fmtZ(l.std)} / ${fmtZ(l.etot)}`)],
+    ['Trip / ETA / STA', ...L.map((l) => `${dash(l.trip)} / ${fmtZ(l.eta)} / ${fmtZ(l.sta)}`)],
+    ['OFP', ...L.map((l) => (l.ofpVersion ? 'v' + esc(l.ofpVersion) : '—') + (l.provisional ? ' (provisoire)' : ''))],
+    ['Niveau / CI', ...L.map((l) => `${l.fl ? 'FL' + esc(l.fl) : '—'} / ${l.ci ? 'CI ' + esc(l.ci) : '—'}`)],
+    ['Vent moyen', ...L.map((l) => (l.wind ? esc(l.wind.replace(/^P\s?/, '+').replace(/^M\s?/, '−')) + ' kt' : '—'))],
+    ['Block fuel', ...L.map((l) => (l.block ? esc(l.block) + ' kg' : '—'))],
+    ['Extra', ...L.map((l) => (l.extra ? esc(l.extra) + ' kg' : '—'))],
+    ['Dégagement', ...L.map((l) => dash(l.altn && adName(l.altn)))],
+    ['En route', ...L.map((l) => dash(l.era && adName(l.era)))],
+    ['Pax', ...L.map((l) => dash(l.pax))],
+    ['Route ATC', ...L.map((l) => `<small>${dash(l.route)}</small>`)],
+  ]) : '<p class="muted">Aucun vol reconnu.</p>';
+
+  const regs = [...new Set(L.map((l) => l.reg).filter(Boolean))];
+  const mel = L.flatMap((l) => l.mel);
+  const ac = b.aircraft || {};
+  const legTxt = (x) => `${esc(x.flight)} ${esc(x.dep)} → ${esc(x.dest)}, ${fmtTs(x.std)}–${fmtTs(x.sta)}`;
+  const avion = `<ul class="bul">
+    <li><b>Avion</b> : ${dash(regs.join(', '))}${L[0]?.type ? ' (' + esc(L[0].type) + ')' : ''}${L[0]?.callsign ? ', indicatif ' + esc(L[0].callsign) : ''}${ac.basicWeight ? `. Basic weight ${esc(ac.basicWeight)} kg, index ${esc(ac.basicIndex || '—')}` : ''}</li>
+    <li><b>Statut technique</b> : ${mel.length ? mel.map((m) => (m.ref ? `MEL ${esc(m.ref)} ${esc(m.label || '')}${m.ops ? ' <span class="tag warn">(O)</span>' : ''}` : 'MEL ' + esc(m))).join(' ; ') : L.some((l) => l.noMel) ? 'aucune MEL' : 'non trouvé dans le dossier'}</li>
+    ${ac.prev ? `<li><b>Vol précédent</b> : ${legTxt(ac.prev)}</li>` : ''}
+    ${ac.next ? `<li><b>Vol suivant</b> : ${legTxt(ac.next)}</li>` : ''}
+    ${L[0]?.crew ? `<li><b>CDB</b> : ${esc(L[0].crew)}</li>` : ''}</ul>`;
+
+  const wxHead = ['Aéroport', 'Rôle', 'Heure utile', 'Prévision TAF à cette heure', 'Point d\'attention'];
+  const wxRow = (r) => [esc(adName(r.ad)), esc(r.role), esc(r.when), `<small>${esc(r.forecast)}</small>`,
+    (r.hazards.length ? r.hazards.map((h) => `<span class="tag warn">${esc(h)}</span>`).join(' ') : 'RAS') + (r.temp != null ? ` <small class="muted">${r.temp} °C</small>` : '')];
+  const wxMain = b.wxRows.filter((r) => !/^(En route|Autre)/.test(r.role));
+  const wxMinor = b.wxRows.filter((r) => /^(En route|Autre)/.test(r.role));
+  const wx = (wxMain.length ? table(wxHead, wxMain.map(wxRow)) : '<p class="muted">Aucune météo trouvée.</p>')
+    + (wxMinor.length ? `<details><summary>Terrains en route (${wxMinor.length}) · ${wxMinor.filter((r) => r.hazards.length).length} avec point d'attention</summary>${table(wxHead, wxMinor.map(wxRow))}</details>` : '');
+
+  const roles = b.notamRoles || {};
+  const notamBlock = ([ad, list]) => {
+    const key = list.filter((n) => n.tags.length);
+    const rest = list.filter((n) => !n.tags.length);
+    const minor = /^(En route|FIR)/.test(roles[ad] || '');
+    return `<p><b>${esc(ad.startsWith('FIR') ? ad : adName(ad))}</b> <small class="muted">${roles[ad] ? esc(roles[ad]) + ' · ' : ''}${list.length} NOTAM</small></p><ul class="bul">
+      ${key.map((n) => `<li>${n.tags.map((t) => `<span class="tag">${esc(t.label)}</span>`).join(' ')} <small class="muted">${esc(n.id || '')}</small> ${minor ? esc(n.body.split('\n')[0]) : `<span class="pre">${esc(n.body)}</span>`}</li>`).join('')}
+      ${rest.length ? `<li class="muted"><details><summary>${rest.length} autre(s) NOTAM</summary>${rest.map((n) => `<p class="pre"><small>${esc(n.raw)}</small></p>`).join('')}</details></li>` : ''}</ul>`;
+  };
+  const entries = Object.entries(b.notamsByAd);
+  const majors = entries.filter(([ad]) => !/^(En route|FIR)/.test(roles[ad] || ''));
+  const minors = entries.filter(([ad]) => /^(En route|FIR)/.test(roles[ad] || ''));
+  const notams = (majors.map(notamBlock).join('') || '<p class="muted">Aucun NOTAM trouvé.</p>')
+    + (minors.length ? `<details><summary>Terrains en route et FIR (${minors.reduce((a, [, l]) => a + l.length, 0)} NOTAM)</summary>${minors.map(notamBlock).join('')}</details>` : '');
+  const msgs = b.messages?.length ? `<div class="card"><h3>Infos compagnie (Flightbox)</h3><ul class="bul">${b.messages.map((m) => `<li>${esc(m.title)} <small class="muted">depuis ${esc(m.from)}</small></li>`).join('')}</ul></div>` : '';
+
+  const tem = b.tem.length ? table(['#', 'Menace', 'Effet possible', 'Parade / décision'],
+    b.tem.map((t, i) => [i + 1, esc(t.threat), esc(t.effect), esc(t.counter) + docBtn(t.doc)])) : '<p class="muted">Aucune menace détectée automatiquement.</p>';
+
   $('#briefingOut').innerHTML = `
-    <div class="card"><h3>${esc(b.fileName)}</h3>
-      <div class="kv">
-        <b>Vol</b><span>${esc(b.flights.join(', ') || '—')}</span>
-        <b>Aérodromes</b><span>${b.airports.map((a) => `<span class="tag">${esc(a)}</span>`).join('') || '—'}</span>
-        <b>Pages</b><span>${b.pages}</span>
-        <b>NOTAM</b><span>${b.notamCount}</span>
-        <b>Analysé le</b><span>${new Date(b.createdAt).toLocaleString('fr-FR')}</span>
-      </div></div>
-    <div class="card"><h3>Points d'attention</h3><ul class="list">${alerts}</ul></div>
-    <div class="card"><h3>METAR</h3><pre>${esc(b.metars.join('\n') || '—')}</pre></div>
-    <div class="card"><h3>TAF</h3><pre>${esc(b.tafs.join('\n\n') || '—')}</pre></div>
-    <p class="muted">Briefing automatique, version 0 : à vérifier avec le dossier officiel.</p>`;
+    <div class="card"><h2>Briefing ${esc(L.map((l) => l.flight).join(' / ') || b.fileName)}</h2>
+      <p>${esc(b.summary)}</p><p class="muted"><small>${b.source ? esc(b.source) + ' · ' : ''}${b.date && typeof b.date === 'string' ? esc(b.date) + ' · ' : ''}${esc(b.fileName)} · ${b.pages} p. · ${b.notamCount} NOTAM actifs · analysé le ${new Date(b.createdAt).toLocaleString('fr-FR')}</small></p></div>
+    <div class="card"><h3>Programme</h3>${prog}</div>
+    <div class="card"><h3>Avion et équipage</h3>${avion}</div>
+    <div class="card"><h3>Météo</h3>${wx}
+      <details><summary>METAR et TAF bruts</summary><pre>${esc(Object.values(b.metars).join('\n'))}\n\n${esc(Object.values(b.tafs).join('\n\n'))}</pre></details></div>
+    <div class="card"><h3>NOTAM</h3>${notams}</div>
+    ${msgs}
+    <div class="card"><h3>Menaces (TEM) et décisions à préparer</h3>${tem}</div>
+    <div class="card"><h3>À vérifier avant le briefing équipage</h3><ul class="checks">${b.checks.map((c) => `<li><label><input type="checkbox"> ${esc(c)}</label></li>`).join('')}</ul></div>
+    <p class="muted">Briefing automatique, document d'entraînement : le dossier de vol officiel et les manuels en vigueur font foi.</p>`;
 }
+
+// Bouton « 📖 » : ouvre la Bibliothèque sur une recherche.
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-libsearch]');
+  if (!t) return;
+  document.querySelector('nav button[data-tab=library]').click();
+  const s = $('#libSearch'); s.value = t.dataset.libsearch; s.dispatchEvent(new Event('input'));
+});
 db.kvGet('lastBriefing').then((b) => b && renderBriefing(b));
 
 // --- Bibliothèque ---------------------------------------------------------
