@@ -1,6 +1,6 @@
 // Visionneuse intégrée (PDF, images, texte) : l'appli installée sur iPad ne peut pas ouvrir un fichier
 // de l'appareil dans un nouvel onglet (window.open est bloqué), on l'affiche donc dans l'appli, hors ligne.
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.2';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.3';
 
 let cur = null;
 const $ = (s, r = document) => r.querySelector(s);
@@ -13,7 +13,7 @@ function shell(name) {
       <button class="vw-close" title="Fermer">✕</button>
       <div class="vw-name"></div>
       <span class="vw-page muted"></span>
-      <button class="vw-out" title="Dézoomer">－</button><button class="vw-in" title="Zoomer">＋</button>
+      <button class="vw-out" title="Dézoomer">－</button><button class="vw-fit" title="Ajuster à l'écran">⤢</button><button class="vw-in" title="Zoomer">＋</button>
       <button class="vw-share" title="Partager / ouvrir dans une autre appli">⤴︎</button>
     </div>
     <div class="vw-body"></div>`;
@@ -46,7 +46,9 @@ export async function openViewer(blob, name = 'Document', { page = 1 } = {}) {
   };
   const isPdf = blob.type === 'application/pdf' || /\.pdf$/i.test(name);
   const isImg = /^image\//.test(blob.type) || /\.(png|jpe?g|gif|webp|heic)$/i.test(name);
+  const isHtml = /^text\/html/.test(blob.type) || /\.html?$/i.test(name);
   if (isImg) return showImage(el, body, blob);
+  if (isHtml) return showHtml(el, body, blob);
   if (!isPdf) {
     const pre = document.createElement('pre'); pre.className = 'vw-text';
     pre.textContent = await blob.text(); body.appendChild(pre);
@@ -59,6 +61,46 @@ function zoomCss(el, target) {
   const set = (z) => { cur.zoom = Math.max(0.6, Math.min(3, z)); target.style.fontSize = `${14 * cur.zoom}px`; };
   $('.vw-in', el).onclick = () => set(cur.zoom * 1.25);
   $('.vw-out', el).onclick = () => set(cur.zoom / 1.25);
+  $('.vw-fit', el).onclick = () => set(1);
+  pinch(target.parentElement, (f) => set(cur.zoom * f));
+}
+
+// Pincement à deux doigts : aperçu instantané (transform), zoom réel appliqué à la fin du geste.
+function pinch(area, apply, preview) {
+  let d0 = 0, f = 1;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  area.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { d0 = dist(e.touches); f = 1; } }, { passive: true });
+  area.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 2 || !d0) return;
+    e.preventDefault();
+    f = dist(e.touches) / d0;
+    preview?.(f);
+  }, { passive: false });
+  const end = (e) => { if (d0 && e.touches.length < 2) { d0 = 0; preview?.(1); if (Math.abs(f - 1) > 0.03) apply(f); f = 1; } };
+  area.addEventListener('touchend', end); area.addEventListener('touchcancel', end);
+  // Safari : gestes natifs (évite le zoom de toute la page de l'appli)
+  area.addEventListener('gesturestart', (e) => e.preventDefault());
+}
+
+// Fiche HTML : rendue telle quelle (sans scripts), ajustée à la largeur de l'écran.
+async function showHtml(el, body, blob) {
+  const fr = document.createElement('iframe');
+  fr.className = 'vw-html'; fr.setAttribute('sandbox', 'allow-same-origin');
+  fr.srcdoc = await blob.text();
+  body.classList.add('vw-body-html');
+  body.appendChild(fr);
+  await new Promise((r) => { fr.onload = r; });
+  const doc = fr.contentDocument;
+  if (!doc) return;
+  const root = doc.documentElement;
+  let fit = 1;
+  const set = (z) => { cur.zoom = Math.max(0.2, Math.min(5, z)); root.style.zoom = String(cur.zoom); };
+  const measure = () => { root.style.zoom = '1'; const w = Math.max(root.scrollWidth, doc.body?.scrollWidth || 0); fit = Math.min(1, (fr.clientWidth - 4) / (w || 1)); set(fit); };
+  measure();
+  $('.vw-in', el).onclick = () => set(cur.zoom * 1.25);
+  $('.vw-out', el).onclick = () => set(cur.zoom / 1.25);
+  $('.vw-fit', el).onclick = () => measure();
+  pinch(doc, (f) => set(cur.zoom * f), (f) => { root.style.transformOrigin = '0 0'; root.style.transform = f === 1 ? '' : `scale(${f})`; });
 }
 
 function showImage(el, body, blob) {
@@ -69,6 +111,8 @@ function showImage(el, body, blob) {
   $('.vw-in', el).onclick = () => set(cur.zoom * 1.4);
   $('.vw-out', el).onclick = () => set(cur.zoom / 1.4);
   img.ondblclick = () => set(cur.zoom > 1 ? 1 : 2.5);
+  $('.vw-fit', el).onclick = () => set(1);
+  pinch(body, (f) => set(cur.zoom * f), (f) => { img.style.transformOrigin = '50% 0'; img.style.transform = f === 1 ? '' : `scale(${f})`; });
   cur.cleanup = () => URL.revokeObjectURL(u);
 }
 
@@ -118,12 +162,14 @@ async function showPdf(el, body, blob, page) {
   body.addEventListener('scroll', onScroll, { passive: true });
   const rezoom = (z) => {
     const s = slots.find((x) => x.offsetTop + x.offsetHeight > body.scrollTop) || slots[0];
-    cur.zoom = Math.max(0.5, Math.min(4, z)); size();
+    cur.zoom = Math.max(0.3, Math.min(5, z)); size();
     slots.forEach((x) => { if (x.getBoundingClientRect().bottom > -800 && x.getBoundingClientRect().top < innerHeight + 800) render(x); });
     s.scrollIntoView({ block: 'start' });
   };
   $('.vw-in', el).onclick = () => rezoom(cur.zoom * 1.25);
   $('.vw-out', el).onclick = () => rezoom(cur.zoom / 1.25);
+  $('.vw-fit', el).onclick = () => rezoom(1);
+  pinch(body, (f) => rezoom(cur.zoom * f), (f) => { body.style.transformOrigin = '50% 0'; slots.forEach((x) => { x.style.transform = f === 1 ? '' : `scale(${f})`; x.style.transformOrigin = '50% 0'; }); });
   slots[Math.min(n, Math.max(1, page)) - 1].scrollIntoView({ block: 'start' });
   onScroll();
   cur.cleanup = () => { io.disconnect(); pdf.destroy(); };

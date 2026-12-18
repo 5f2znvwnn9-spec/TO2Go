@@ -4,8 +4,8 @@
 //   Fiche info   <- « 04 Fiches »
 // Seuls les fichiers nouveaux ou modifiés sur le Drive sont téléchargés ; un fichier supprimé du Drive
 // est retiré de l'appareil (uniquement ceux venus de la synchro, jamais les imports manuels).
-import * as drive from './drive.js?v=0.11.2';
-import * as db from './db.js?v=0.11.2';
+import * as drive from './drive.js?v=0.11.3';
+import * as db from './db.js?v=0.11.3';
 
 export const DEFAULT_SETS = {
   mrc: '02 Lido',
@@ -21,7 +21,7 @@ export function syncSets() {
 export const saveSyncSets = (s) => localStorage.setItem('syncSets', JSON.stringify(s));
 const names = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 
-const KEEP = /^(application\/pdf|image\/|text\/plain|application\/vnd\.google-apps\.(document|spreadsheet|presentation))/;
+const KEEP = /^(application\/pdf|image\/|text\/plain|text\/html|application\/vnd\.google-apps\.(document|spreadsheet|presentation))/;
 const isCalage = (f) => /calage\.json$/i.test(f.name) || f.mimeType === 'application/json';
 const chartKey = (name) => { const m = /^([A-Z]{4})[\s_-]+(MRC|STAR)\b(.*?)(?:\.[a-z0-9]+)?$/i.exec(name.trim()); return m ? { icao: m[1].toUpperCase(), type: m[2].toUpperCase(), base: name.replace(/\.[a-z0-9]+$/i, '').trim() } : null; };
 
@@ -98,6 +98,10 @@ async function run({ onStep, pdfToText, confirmBig }) {
       const file = new File([blob], name, { type: isPdf ? 'application/pdf' : blob.type });
       let pages = [];
       if (isPdf && pdfToText) { try { pages = await pdfToText(file, () => {}); } catch { pages = []; } }
+      else if (/html|text\/plain/.test(blob.type) || /\.(html?|txt|md)$/i.test(name)) {
+        const raw = await blob.text();
+        pages = [/html/.test(blob.type) || /\.html?$/i.test(name) ? new DOMParser().parseFromString(raw, 'text/html').body.textContent : raw];
+      }
       if (old) await db.deleteDoc(old.id);
       await db.addDoc({ id: docId(w), kind: w.kind, ...(w.source ? { source: w.source } : {}), folder: w.folder, name, size: file.size, pages: pages.length, added: Date.now(), driveId: w.f.id, driveMod: w.f.modified, sync: w.sync }, file, pages);
       if (old) rep.updated++; else rep.added++;
