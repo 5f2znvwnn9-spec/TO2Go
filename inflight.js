@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.9.6';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.9.6';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.9.7';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.9.7';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.9.6';
+import { rwyPlan } from './rwy.js?v=0.9.7';
 
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
 const NM100 = 100;
@@ -235,7 +235,15 @@ function drawDynamic(P) {
   layers.plane.clearLayers();
   const now = t0 + P.offset * MIN;
   const [plat, plon] = posAt(leg, times, P.offset);
-  L.marker([plat, plon], { zIndexOffset: 2000, icon: L.divIcon({ className: 'plane', html: '✈', iconSize: [32, 32] }) }).addTo(layers.plane);
+  // Symbole avion jaune façon ND Airbus, orienté selon la route (cap écran entre la position et 1 min plus loin).
+  const total0 = times[times.length - 1];
+  const m0 = Math.min(P.offset, Math.max(0, total0 - 1));
+  const pa = P.map.latLngToLayerPoint(posAt(leg, times, m0)), pb = P.map.latLngToLayerPoint(posAt(leg, times, m0 + 1));
+  const rot = Math.atan2(pb.x - pa.x, -(pb.y - pa.y)) * 180 / Math.PI;
+  const svg = `<svg viewBox="-20 -20 40 40" width="40" height="40" style="transform:rotate(${rot.toFixed(1)}deg)"><g fill="none" stroke-linecap="round">
+    <g stroke="#000" stroke-width="5"><path d="M0 -15 V14 M-14 -2 H14 M-6 12 H6"/></g>
+    <g stroke="#ffd400" stroke-width="2.4"><path d="M0 -15 V14 M-14 -2 H14 M-6 12 H6"/></g></g></svg>`;
+  L.marker([plat, plon], { zIndexOffset: 2000, interactive: false, icon: L.divIcon({ className: 'plane', html: svg, iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(layers.plane);
   nightOverlay(P, now);
 
   const dep = data.ap[leg.dep], dest = data.ap[leg.dest];
@@ -281,7 +289,7 @@ function buildPanel(leg, i, n) {
   });
   let raf = 0;
   sl.addEventListener('input', () => { P.offset = +sl.value; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => drawDynamic(P)); });
-  map.on('zoomend', () => drawStatic(P));
+  map.on('zoomend', () => { drawStatic(P); drawDynamic(P); });
   drawStatic(P); drawDynamic(P);
   setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(leg.navPts.map((p) => [p.lat, p.lon])).pad(0.25)); }, 50);
   return P;
