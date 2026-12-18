@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.9.4';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.9.5';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -43,6 +43,8 @@ function wxHi(s) {
 }
 
 // Dernier point de la route ATC avant la destination (quand l'OFP ne donne pas de STAR).
+// Niveau de croisière OFP (ALT/FL, CRZ ALT) ; si le plan de vol ATC monte plus haut (step climb), « 180 → 380 ».
+const crzFl = (l) => { const o = l.fl || l.crzAlt || null; const f = [...(l.route || '').matchAll(/F(\d{3})\b/g)].map((m) => +m[1]); const mx = f.length ? Math.max(...f) : null; return mx && o && mx > +o + 20 ? `${o} → ${mx}` : o || (mx ? String(mx) : null); };
 const lastFix = (l) => (l.route || '').split(' ').filter((x) => x && x !== 'DCT' && !/^[A-Z]{4}(\/\w+)?$/.test(x) && !/^[A-Z]{1,2}\d{1,4}$/.test(x)).map((x) => x.split('/')[0]).slice(-1)[0] || null;
 
 function missionCard(l, b) {
@@ -54,7 +56,7 @@ function missionCard(l, b) {
       <div><div class="big">✈ ${esc(l.dep)}</div><div class="sub">${esc(l.depIata || '')} · ${esc((l.depName || '').toUpperCase())}</div></div>
       <div class="m-mid"><div class="fl">${esc(l.flight)} <small>${esc(l.callsign || '')}</small></div>
         <span class="pill2">${ofp}</span>
-        <div class="sub"><b>FLIGHT TIME</b> ${l.trip ? hm(l.trip) : '—'} · <b>BLOCK OFP</b> ${l.fuel?.block ? kg(l.fuel.block) + ' kg' : '—'} · <b>FL</b> ${esc(l.crzAlt || l.fl || '—')}</div></div>
+        <div class="sub"><b>FLIGHT TIME</b> ${l.trip ? hm(l.trip) : '—'} · <b>BLOCK OFP</b> ${l.fuel?.block ? kg(l.fuel.block) + ' kg' : '—'} · <b>FL</b> ${esc(crzFl(l) || '—')}</div></div>
       <div class="r"><div class="big">${esc(l.dest)}</div><div class="sub">${esc(l.destIata || '')} · ${esc((l.destName || '').toUpperCase())}</div><div class="sub">${alt}</div></div>
     </div>
     <svg class="arc" viewBox="0 0 100 10" preserveAspectRatio="none"><path d="M0 9 C 25 9, 30 1, 50 1 S 75 9, 100 9" fill="none" stroke="#8fd7ff" stroke-width="0.6" stroke-dasharray="1 1"/></svg>
@@ -224,7 +226,7 @@ export function renderPrep(b, adName = (x) => x) {
     const date = l.std ? new Date(l.std).toISOString().slice(0, 10).replace(/(\d{4})-(\d\d)-(\d\d)/, (m, y, mo, d) => `${d}${['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][+mo - 1]}${y.slice(2)}`) : null;
     const clb = (l.optiClimb || []).map((x) => (/(\d+)\/ ?FL(\d+)/.exec(x) || []).slice(1)).filter((x) => x.length).map(([s, fl]) => `${s} / FL${fl}`);
     const dep = W[l.flight]?.dep;
-    const tiles = [['FLT NBR', l.callsign], ['DATE', date], ['COST INDEX', l.ci], ['CRZ FL', l.crzAlt ? 'FL' + l.crzAlt : l.fl ? 'FL' + l.fl : null],
+    const tiles = [['FLT NBR', l.callsign], ['DATE', date], ['COST INDEX', l.ci], ['CRZ FL', crzFl(l) ? 'FL' + crzFl(l).replace(' → ', ' → FL') : null],
       ['CRZ TEMP', `ISA ${l.isa ? l.isa.replace('M', '−').replace('P', '+').replace(/([−+])0/, '$1') : '?'}${l.tocTemp != null ? ` · ${String(l.tocTemp).replace('-', '−')} °C au TOC` : ''}`],
       ['TROPO', l.tropo ? l.tropo.toLocaleString('fr-FR') + ' ft' : null], ['GND TEMP', dep?.temp != null ? dep.temp + ' °C' : null], ['ZFW', kg(l.zfw)], ['ZFWCG', '30.0 *'],
       ['PERF FACTOR', ff], ['IDLE FACTOR', '0'], ['FMC-RES FUEL', l.fmcRes ? kg(l.fmcRes) : null], ['FUEL (TOF)', f?.proposed ? kg(f.proposed) + ' kg' : null], ['TOW est.', kg(l.tow)],
@@ -237,17 +239,17 @@ export function renderPrep(b, adName = (x) => x) {
     ['<b>Route ATC</b>', A.route ? mono(esc(A.route)) : NF],
     ['<b>OptiClimb</b>', A.optiClimb?.length ? esc(A.optiClimb.join(' → ')) + (A.tow ? `. Vitesses valables si TOW < ${kg(A.tow + 1000)} kg ; au-delà, revenir en CI SPEED.` : '') : NF],
     ['<b>NADP</b>', `NADP ${v(sA?.nadp)} au départ ${esc(A.dep)} · NADP ${v(sD?.nadp)} à ${esc(A.dest)} (station info)`],
-    R ? [`<b>Retour ${esc(R.flight)}</b>`, R.partial ? `Dossier non chargé : bloc prévu ${kg(R.fuel?.block)} kg. Charger le dossier ${esc(R.flight)} pour le FMS.` : `ZFW ${kg(R.zfw)} · TOW est. ${kg(R.tow)} · FL${esc(R.crzAlt || R.fl || '?')} · RWY DEP ${v(R.depRwy)} · ALTN ${v(R.altn)}`] : null,
+    R ? [`<b>Retour ${esc(R.flight)}</b>`, R.partial ? `Dossier non chargé : bloc prévu ${kg(R.fuel?.block)} kg. Charger le dossier ${esc(R.flight)} pour le FMS.` : `ZFW ${kg(R.zfw)} · TOW est. ${kg(R.tow)} · FL${esc(crzFl(R) || '?')} · RWY DEP ${v(R.depRwy)} · ALTN ${v(R.altn)}`] : null,
   ]);
 
   // 13 · TERRAINS EN ROUTE
-  const enr = sec(13, 'TERRAINS EN ROUTE', 'vent, plafond et visibilité au passage · heures = ETOT + temps du log de nav') + L.filter((l) => !l.partial).map((l) => {
+  const enr = sec(13, 'TERRAINS EN ROUTE', 'vent, plafond et visibilité au passage · heures = ETOT + temps du log de nav') + L.filter((l) => !l.partial).map((l, li, arr) => {
     const e = b.enroute?.[l.flight] || { rows: [], dropped: [] };
     const rowsH = (rows) => rows.map((r) => `<tr><td class="lab"><b>${esc(r.ad)}</b> ${esc(r.name || '')}${r.role ? ` · <b>${r.role}</b>` : ''} · ${r.eraWin ? esc(r.eraWin) : r.pass ? '≈ ' + fmtZ(r.pass) : '<span class="nf">passage non trouvé</span>'}${r.distNm != null && !r.role ? ` <small>(${r.distNm} NM)</small>` : ''}</td>
       <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? stab(r.tafWin) : b.wxAll?.[r.ad]?.taf ? `<small class="muted">TAF complet :</small> ${stab(b.wxAll[r.ad].taf.replace(/^TAF [A-Z]{4} /, ''))}` : NF}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(r.plan.rwy)}</b> ${esc(r.plan.apch)}` : NF}</td></tr>`).join('');
     const enRows = e.rows.filter((r) => !r.role), alt = e.rows.filter((r) => r.role);
     return `<table class="pt wx"><thead><tr><th>Terrain</th><th>TAF au passage (OFP ${esc(l.ofpVersion || '?')})</th><th>QFU · approche</th></tr></thead><tbody>
-      <tr class="grp"><td colspan="3">${L.length > 1 ? 'ALLER ' : ''}${esc(l.flight)} · terrains devant ou à côté de la route</td></tr>${rowsH(enRows)}
+      <tr class="grp"><td colspan="3">${L.length > 1 ? (l === L[0] ? 'ALLER ' : 'RETOUR ') : ''}${esc(l.flight)} · terrains devant ou à côté de la route</td></tr>${rowsH(enRows)}
       ${alt.length ? `<tr class="grp"><td colspan="3">ALTN ET ERA</td></tr>${rowsH(alt)}` : ''}</tbody></table>
       ${e.dropped.length ? `<p class="note">Écartés (derrière nous au passage, ou loin de la route) : ${esc(e.dropped.join(', '))}. Approches : captures AFC à ajouter dans la Bibliothèque.</p>` : ''}`;
   }).join('') + (R?.partial ? `<p class="note">RETOUR ${esc(R.flight)} : non traité, dossier non chargé.</p>` : '');

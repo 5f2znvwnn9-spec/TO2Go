@@ -1,14 +1,14 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.4';
-import * as db from './db.js?v=0.9.4';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.4';
-import { isAvioBook } from './aviobook.js?v=0.9.4';
-import { buildPreparation } from './prep.js?v=0.9.4';
-import { renderPrep } from './render.js?v=0.9.4';
-import { openInflight } from './inflight.js?v=0.9.4';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.5';
+import * as db from './db.js?v=0.9.5';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.5';
+import { isAvioBook } from './aviobook.js?v=0.9.5';
+import { buildPreparation } from './prep.js?v=0.9.5';
+import { renderPrep } from './render.js?v=0.9.5';
+import { openInflight } from './inflight.js?v=0.9.5';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.4';
+export const APP_VERSION = '0.9.5';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -94,7 +94,7 @@ function renderLoaded() {
       <button id="eraseBtn" class="pastille erase"><span class="dot"></span>Effacer</button>
     </div>
     ${loaded.length ? `<div class="card loaded"><h3>Dossiers chargés</h3><ul class="list">${loaded.map((d, i) => `<li><div class="grow"><b>${esc(legLabel(d))}</b><div class="sub">${esc(d.fileName)} · ${d.pages.length} p.</div></div><button data-unload="${i}">Retirer</button></li>`).join('')}</ul>
-    <small class="muted">Ajoute le dossier retour avant d'analyser pour avoir le fuel et le FMS du retour.</small></div>` : '<p class="muted">Aucun dossier chargé.</p>'}`;
+    ${loaded.length === 1 ? '<small class="muted">Ajoute le dossier retour avant d\'analyser pour avoir le fuel et le FMS du retour.</small>' : ''}</div>` : '<p class="muted">Aucun dossier chargé.</p>'}`;
 }
 $('#loadedOut').addEventListener('click', async (e) => {
   const u = e.target.closest('[data-unload]');
