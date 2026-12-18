@@ -269,3 +269,5 @@ p.small { font-size:12.5px; margin:4px 0 8px; }
 .if-chart { margin-top:16px; padding-top:8px; border-top:1px solid #e3e3e3; }
 .if-chart .if-ctl { flex-wrap:wrap; }
 .if-chart .if-ctl .if-slider { flex:1; min-width:160px; }
+.syncbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 8px; font-size:13px; }
+label.chk { display:flex; gap:8px; align-items:center; margin:8px 0; }

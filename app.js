@@ -1,15 +1,16 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.10.0';
-import * as db from './db.js?v=0.10.0';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.10.0';
-import { isAvioBook } from './aviobook.js?v=0.10.0';
-import { buildPreparation } from './prep.js?v=0.10.0';
-import { renderPrep } from './render.js?v=0.10.0';
-import { openInflight } from './inflight.js?v=0.10.0';
-import * as drive from './drive.js?v=0.10.0';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.0';
+import * as db from './db.js?v=0.11.0';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.0';
+import { isAvioBook } from './aviobook.js?v=0.11.0';
+import { buildPreparation } from './prep.js?v=0.11.0';
+import { renderPrep } from './render.js?v=0.11.0';
+import { openInflight } from './inflight.js?v=0.11.0';
+import * as drive from './drive.js?v=0.11.0';
+import * as sync from './sync.js?v=0.11.0';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.10.0';
+export const APP_VERSION = '0.11.0';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -624,3 +625,48 @@ refreshFiches();
   $('#gDisconnect').addEventListener('click', () => { drive.disconnect(); state(); });
   state();
 }
+
+// --- Synchronisation Drive -> appareil (MRC, Bibliothèque, Fiche info), consultable hors ligne.
+{
+  const S = sync.syncSets();
+  const map = { syMrc: 'mrc', syDocunet: 'docunet', syLido: 'lido', syFiche: 'fiche' };
+  for (const [id, k] of Object.entries(map)) {
+    $('#' + id).value = S[k];
+    $('#' + id).addEventListener('change', () => { const s = sync.syncSets(); s[k] = $('#' + id).value.trim(); sync.saveSyncSets(s); });
+  }
+  const auto = $('#syAuto');
+  auto.checked = localStorage.getItem('syncAuto') !== '0';
+  auto.addEventListener('change', () => localStorage.setItem('syncAuto', auto.checked ? '1' : '0'));
+}
+const syncState = (t) => document.querySelectorAll('.sync-state').forEach((x) => { x.textContent = t; });
+function lastSyncText() {
+  try {
+    const l = JSON.parse(localStorage.getItem('syncLast') || 'null');
+    if (!l) return 'Jamais synchronisé.';
+    return `Dernière synchro ${new Date(l.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} : ${l.added} ajouté(s), ${l.updated} mis à jour, ${l.removed} retiré(s), ${l.mrc} carte(s) MRC${l.errors?.length ? ` · ${l.errors.length} erreur(s) : ${l.errors[0]}` : ''}.`;
+  } catch { return ''; }
+}
+syncState(lastSyncText());
+async function runSync({ interactive = false } = {}) {
+  if (sync.isRunning()) return;
+  if (!navigator.onLine) { if (interactive) syncState('Pas de réseau : la synchro se fera au retour du réseau. Tout ce qui est déjà sur l\'appareil reste consultable.'); return; }
+  if (!drive.clientId()) { if (interactive) syncState('Renseigne l\'ID client Google dans Réglages pour activer la synchro.'); return; }
+  try {
+    if (!drive.isConnected()) { if (!interactive) return; await drive.connect(); }
+    document.querySelectorAll('.sync-now').forEach((b) => { b.disabled = true; });
+    const rep = await sync.syncAll({
+      pdfToText,
+      onStep: (t) => syncState('Synchro : ' + t),
+      confirmBig: async (bytes, n) => !interactive ? false : confirm(`Première synchronisation : ${n} fichiers, ${fmtSize(bytes)} à télécharger. Continuer ?`),
+    });
+    syncState(lastSyncText());
+    if (rep.mrc || rep.removed) { const f = $('#mrcFrame'); if (f?.src) f.src = 'mrc/index.html?v=' + APP_VERSION + '&r=' + Date.now(); }
+    refreshLibrary(); refreshFiches();
+  } catch (err) { syncState('Synchro : ' + err.message); }
+  finally { document.querySelectorAll('.sync-now').forEach((b) => { b.disabled = false; }); }
+}
+document.addEventListener('click', (e) => { if (e.target.closest('.sync-now')) runSync({ interactive: true }); });
+const autoSync = () => { if (localStorage.getItem('syncAuto') !== '0') runSync(); };
+window.addEventListener('online', autoSync);
+setTimeout(autoSync, 4000);
+setInterval(autoSync, 30 * 60e3);
