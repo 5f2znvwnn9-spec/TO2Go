@@ -1,17 +1,17 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.3';
-import * as db from './db.js?v=0.11.3';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.3';
-import { isAvioBook } from './aviobook.js?v=0.11.3';
-import { buildPreparation } from './prep.js?v=0.11.3';
-import { renderPrep } from './render.js?v=0.11.3';
-import { openInflight } from './inflight.js?v=0.11.3';
-import * as drive from './drive.js?v=0.11.3';
-import * as sync from './sync.js?v=0.11.3';
-import { openViewer } from './viewer.js?v=0.11.3';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.4';
+import * as db from './db.js?v=0.11.4';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.4';
+import { isAvioBook } from './aviobook.js?v=0.11.4';
+import { buildPreparation } from './prep.js?v=0.11.4';
+import { renderPrep } from './render.js?v=0.11.4';
+import { openInflight } from './inflight.js?v=0.11.4';
+import * as drive from './drive.js?v=0.11.4';
+import * as sync from './sync.js?v=0.11.4';
+import { openViewer } from './viewer.js?v=0.11.4';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.11.3';
+export const APP_VERSION = '0.11.4';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -65,6 +65,7 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   $('#' + b.dataset.tab).classList.add('active');
   if (b.dataset.tab === 'settings') showStorage();
   document.body.classList.toggle('mrcOn', b.dataset.tab === 'mrc');
+  document.body.classList.toggle('ifOn', b.dataset.tab === 'inflight');
   const f = $('#mrcFrame');
   if (b.dataset.tab === 'mrc' && !f.src) f.src = 'mrc/index.html?v=' + APP_VERSION;
   if (b.dataset.tab === 'mrc') fitMrc();

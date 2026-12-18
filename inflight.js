@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.3';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.3';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.4';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.4';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.11.3';
+import { rwyPlan } from './rwy.js?v=0.11.4';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -336,7 +336,7 @@ function toggleGps(btn) {
   if (gpsWatch != null) {
     navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; gpsFix = null;
     btns.forEach((b) => { b.classList.remove('on'); b.textContent = '📡 GPS'; });
-    panels.forEach((P) => P.layers.gps?.clearLayers());
+    panels.forEach((P) => { drawGps(P); drawCharts(P); });
     return;
   }
   if (!navigator.geolocation) { btn.textContent = '📡 GPS indisponible'; return; }
@@ -362,6 +362,8 @@ function bearing(la1, lo1, la2, lo2) {
 function drawGps(P) {
   P.layers.gps ||= L.layerGroup().addTo(P.map);
   P.layers.gps.clearLayers();
+  // Soit l'un, soit l'autre : avec le GPS, la croix jaune (position estimée) disparaît.
+  if (gpsFix) P.layers.plane.remove(); else P.layers.plane.addTo(P.map);
   if (!gpsFix) return;
   const svg = planeSvg(gpsFix.hdg ?? 0, '#00e5ff');
   L.marker([gpsFix.lat, gpsFix.lon], { zIndexOffset: 2500, icon: L.divIcon({ className: 'plane', html: svg, iconSize: [40, 40], iconAnchor: [20, 20] }) })
@@ -480,6 +482,25 @@ function distAt(P, m) {
   if (m <= 0) return [0, D[D.length - 1]];
   for (let i = 1; i < t.length; i++) if (t[i] >= m) return [D[i - 1] + (D[i] - D[i - 1]) * (m - t[i - 1]) / ((t[i] - t[i - 1]) || 1), D[D.length - 1]];
   return [D[D.length - 1], D[D.length - 1]];
+}
+// Distance (NM) le long de la route du point le plus proche de la position GPS.
+function gpsAlong(P, lat, lon) {
+  distAt(P, 0);
+  const pts = P.leg.navPts, c = Math.cos(lat * Math.PI / 180);
+  let best = 0, bd = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const ax = pts[i - 1].lon * c, ay = pts[i - 1].lat, bx = pts[i].lon * c, by = pts[i].lat, qx = lon * c, qy = lat;
+    const L2 = (bx - ax) ** 2 + (by - ay) ** 2;
+    const u = L2 ? Math.max(0, Math.min(1, ((qx - ax) * (bx - ax) + (qy - ay) * (by - ay)) / L2)) : 0;
+    const dd = (ax + u * (bx - ax) - qx) ** 2 + (ay + u * (by - ay) - qy) ** 2;
+    if (dd < bd) { bd = dd; best = P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1]); }
+  }
+  return best;
+}
+function flAtDist(P, d) {
+  const D = P.cum, t = P.times;
+  for (let i = 1; i < D.length; i++) if (D[i] >= d) return flAt(P.leg, t, t[i - 1] + (t[i] - t[i - 1]) * (d - D[i - 1]) / ((D[i] - D[i - 1]) || 1));
+  return flAt(P.leg, t, t[t.length - 1]);
 }
 function drawCharts(P) { CHARTS.forEach(([k]) => drawChart(P, k)); }
 function drawChart(P, kind) {
@@ -603,16 +624,20 @@ function chartOverlay(P, kind, pick, key) {
   }
   const s = 0.8 * k;
   if (kind === 'vprof') {
-    const [d, D] = distAt(P, P.offset);
+    let [d, D] = distAt(P, P.offset);
     const pts = P.leg.navPts;
+    let fl = flAt(P.leg, P.times, P.offset), col = '#ffd400';
+    if (gpsFix) { // position réelle : distance projetée sur la route, niveau GPS (sinon niveau prévu à cet endroit)
+      d = gpsAlong(P, gpsFix.lat, gpsFix.lon); col = '#00e5ff';
+      fl = gpsFix.alt != null ? Math.max(0, Math.round(gpsFix.alt / 100)) : flAtDist(P, d);
+    }
     let f = D ? d / D : 0;
     if (pts[pts.length - 1].lon < pts[0].lon) f = 1 - f; // le profil Lido est tracé d'ouest en est
-    const fl = flAt(P.leg, P.times, P.offset);
     const ax = vprofAxis(img);
     const x = W * (VPROF.x0 + f * (VPROF.x1 - VPROF.x0)), y = ax.y0 - ax.k * fl;
-    svg.innerHTML = `<line x1="${x}" y1="${H * 0.06}" x2="${x}" y2="${H * VPROF.y0}" stroke="#000" stroke-width="${3 * k}" opacity=".35"/><line x1="${x}" y1="${H * 0.06}" x2="${x}" y2="${H * VPROF.y0}" stroke="#ffd400" stroke-width="${1.4 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>
-      <g transform="translate(${x} ${y}) scale(${s})">${PLANE_PATHS('#ffd400')}</g>
-      <text x="${x + 16 * k}" y="${y - 10 * k}" font-size="${13 * k}" font-weight="700" fill="#000" stroke="#ffd400" stroke-width="${3 * k}" paint-order="stroke">FL${String(fl).padStart(3, '0')}</text>`;
+    svg.innerHTML = `<line x1="${x}" y1="${H * 0.06}" x2="${x}" y2="${H * VPROF.y0}" stroke="#000" stroke-width="${3 * k}" opacity=".35"/><line x1="${x}" y1="${H * 0.06}" x2="${x}" y2="${H * VPROF.y0}" stroke="${col}" stroke-width="${1.4 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>
+      <g transform="translate(${x} ${y}) scale(${s})">${PLANE_PATHS(col)}</g>
+      <text x="${x + 16 * k}" y="${y - 10 * k}" font-size="${13 * k}" font-weight="700" fill="#000" stroke="${col}" stroke-width="${3 * k}" paint-order="stroke">FL${String(fl).padStart(3, '0')}</text>`;
     return;
   }
   const px = pxFn(P, kind, pick, W);
@@ -629,9 +654,10 @@ function chartOverlay(P, kind, pick, key) {
     route = `<polyline points="${pl}" fill="none" stroke="#fff" stroke-width="${5 * k}" stroke-linejoin="round" opacity=".9"/><polyline points="${pl}" fill="none" stroke="#c000a0" stroke-width="${2.2 * k}" stroke-linejoin="round"/>`
       + P.leg.navPts.map((p) => { const [a, b] = px(p.lat, p.lon); return `<circle cx="${a}" cy="${b}" r="${2.2 * k}" fill="#fff" stroke="#c000a0" stroke-width="${1.2 * k}"/>`; }).join('');
   }
-  let gps = '';
-  if (gpsFix) { const [gx, gy] = px(gpsFix.lat, gpsFix.lon); gps = `<g transform="translate(${gx} ${gy}) rotate(${gpsFix.hdg ?? 0}) scale(${s})">${PLANE_PATHS('#00e5ff')}</g>`; }
-  svg.innerHTML = `${route}<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})">${PLANE_PATHS('#ffd400')}</g>${gps}`;
+  // Soit l'un, soit l'autre : croix bleue GPS si active, sinon croix jaune estimée.
+  let plane = `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})">${PLANE_PATHS('#ffd400')}</g>`;
+  if (gpsFix) { const [gx, gy] = px(gpsFix.lat, gpsFix.lon); plane = `<g transform="translate(${gx} ${gy}) rotate(${gpsFix.hdg ?? 0}) scale(${s})">${PLANE_PATHS('#00e5ff')}</g>`; }
+  svg.innerHTML = `${route}${plane}`;
 }
 const PLANE_PATHS = (color) => `<g fill="none" stroke-linecap="round"><path stroke="#000" stroke-width="5" d="M0 -15 V14 M-14 -2 H14 M-6 12 H6"/><path stroke="${color}" stroke-width="2.4" d="M0 -15 V14 M-14 -2 H14 M-6 12 H6"/></g>`;
 
