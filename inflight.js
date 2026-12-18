@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.9.9';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.9.9';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.10.0';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.10.0';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.9.9';
+import { rwyPlan } from './rwy.js?v=0.10.0';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -270,49 +270,53 @@ function drawDynamic(P) {
       <tr><td class="lab"><b>Terrains A320</b></td><td>${P.near.length} à moins de 100 NM de la route (points verts, météo dans la bulle) : ${esc(P.near.join(', '))}</td></tr>
     </tbody></table>
     ${leg.direct ? '<p class="note">Dossier de ce vol non chargé : tracé direct départ → arrivée, durée d\'après les horaires.</p>' : ''}`;
-  P.el.querySelector('.if-now').textContent = `${Z(now)} · ${Math.round(P.offset)} min après le décollage`;
+  syncCtl(P);
 }
 
 function buildPanel(leg, i, n) {
   const el = document.createElement('div');
   el.className = 'if-panel';
   el.innerHTML = `<div class="legh">${n > 1 ? (i === 0 ? 'ALLER' : i === n - 1 ? 'RETOUR' : 'LEG ' + (i + 1)) + ' · ' : ''}${esc(leg.flight)} · ${esc(leg.dep)} → ${esc(leg.dest)}</div>
+    <div class="legh sub">Carte de route</div>
     <div class="if-bar"><label>Décollage (Z) <input class="if-to" type="time"></label>
       <button class="small if-live" title="Position estimée à l'heure actuelle (décollage + temps du log de nav)">⏱ Maintenant</button>
       <button class="small if-gps" title="Position réelle par le GPS de l'iPad">📡 GPS</button></div>
     <div class="if-bar"><input class="if-slider" type="range" min="0" step="1" value="0"><span class="if-now"></span></div>
     <div class="if-map"></div>
-    <div class="if-sigwx"></div>
+    ${CHARTS.map(([k]) => `<div class="if-chart if-sigwx" data-kind="${k}"></div>`).join('')}
     <div class="if-info ppv"></div>`;
   document.getElementById('ifPanels').appendChild(el);
   const { map, layers } = initMap(el.querySelector('.if-map'));
   const P = { el, map, layers, leg, times: routeTimes(leg), takeoff: leg.etot ?? leg.std, offset: 0 };
-  const total = P.times[P.times.length - 1];
-  const to = el.querySelector('.if-to'), sl = el.querySelector('.if-slider');
-  to.value = new Date(P.takeoff).toISOString().slice(11, 16);
-  sl.max = Math.ceil(total);
-  to.addEventListener('change', () => {
-    const [h, m] = to.value.split(':').map(Number);
-    const d = new Date(leg.etot ?? leg.std); d.setUTCHours(h, m, 0, 0); P.takeoff = d.getTime(); drawStatic(P); drawDynamic(P);
+  // Une case « Décollage » et une réglette sur chaque carte, toutes synchronisées.
+  el.addEventListener('change', (e) => {
+    if (!e.target.classList.contains('if-to') || !e.target.value) return;
+    const [h, m] = e.target.value.split(':').map(Number);
+    const d = new Date(leg.etot ?? leg.std); d.setUTCHours(h, m, 0, 0); P.takeoff = d.getTime(); drawStatic(P); drawDynamic(P); drawCharts(P);
   });
   let raf = 0;
-  sl.addEventListener('input', () => { P.live = false; el.querySelector('.if-live').classList.remove('on'); P.offset = +sl.value; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { drawDynamic(P); drawSigwx(P); }); });
+  el.addEventListener('input', (e) => {
+    if (!e.target.classList.contains('if-slider')) return;
+    P.live = false; el.querySelector('.if-live').classList.remove('on'); P.offset = +e.target.value;
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { drawDynamic(P); drawCharts(P); });
+  });
   // Position estimée « maintenant » : décollage + temps écoulé, suivie chaque minute.
   el.querySelector('.if-live').addEventListener('click', (e) => {
     P.live = !P.live; e.currentTarget.classList.toggle('on', P.live);
     if (P.live) followLive(P);
   });
   el.querySelector('.if-gps').addEventListener('click', (e) => toggleGps(e.currentTarget));
-  el.querySelector('.if-sigwx').addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) { P.swKind = b.dataset.sw; P.swCal = null; drawSigwx(P); } });
-  el.querySelector('.if-sigwx').addEventListener('change', async (e) => {
+  const swBox = el.querySelector('.if-chart[data-kind="sigwx"]');
+  swBox.addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) { P.swKind = b.dataset.sw; if (P.ch?.sigwx) P.ch.sigwx.cal = null; drawChart(P, 'sigwx'); } });
+  swBox.addEventListener('change', async (e) => {
     if (!e.target.classList.contains('sw-file') || !e.target.files[0]) return;
     const img = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(e.target.files[0]); });
     (brief.sigwx ||= {})[leg.flight] = [...(brief.sigwx[leg.flight] || []), { level: 'CAPTURE', center: '', valid: new Date().toISOString().slice(8, 13).replace('T', ''), img }];
     await saveBrief?.(brief);
-    P.swKind = 'CAPTURE '; el.querySelector('.if-sigwx').dataset.shown = ''; drawSigwx(P);
+    P.swKind = 'CAPTURE '; swBox.dataset.shown = ''; drawChart(P, 'sigwx');
   });
   map.on('zoomend', () => { drawStatic(P); drawDynamic(P); });
-  drawStatic(P); drawDynamic(P); drawSigwx(P);
+  drawStatic(P); drawDynamic(P); drawCharts(P);
   setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(leg.navPts.map((p) => [p.lat, p.lon])).pad(0.25)); }, 50);
   return P;
 }
@@ -321,11 +325,7 @@ function followLive(P) {
   if (!P.live) return;
   const total = P.times[P.times.length - 1];
   P.offset = Math.max(0, Math.min(total, (Date.now() - P.takeoff) / MIN));
-  const sl = P.el.querySelector('.if-slider'); sl.value = P.offset;
-  drawDynamic(P); drawSigwx(P);
-  const now = P.el.querySelector('.if-now');
-  if (Date.now() < P.takeoff) now.textContent += ' · pas encore décollé';
-  else if (Date.now() > P.takeoff + total * MIN) now.textContent += ' · arrivé';
+  drawDynamic(P); drawCharts(P);
   clearTimeout(P.liveT); P.liveT = setTimeout(() => followLive(P), 60e3);
 }
 
@@ -349,7 +349,7 @@ function toggleGps(btn) {
     if (!prev || L.latLng(prev.latitude, prev.longitude).distanceTo(L.latLng(c.latitude, c.longitude)) > 200) prev = c;
     gpsFix = { lat: c.latitude, lon: c.longitude, hdg, gs: c.speed != null ? Math.round(c.speed * 1.94384) : null, alt: c.altitude != null ? Math.round(c.altitude * 3.28084) : null, acc: Math.round(c.accuracy || 0), at: p.timestamp };
     btns.forEach((b) => { b.textContent = `📡 GPS ${gpsFix.gs != null ? gpsFix.gs + ' kt' : ''}`.trim(); });
-    panels.forEach((P) => { drawGps(P); const k = P.el.querySelector('.if-sigwx').dataset.shown; if (k) drawSigwx(P); });
+    panels.forEach((P) => { drawGps(P); drawCharts(P); });
   }, (err) => {
     btns.forEach((b) => { b.textContent = `📡 GPS : ${err.code === 1 ? 'autorisation refusée' : 'pas de signal'}`; });
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 60000 });
@@ -368,9 +368,47 @@ function drawGps(P) {
     .bindTooltip(`GPS ${Z(gpsFix.at)}${gpsFix.gs != null ? ' · GS ' + gpsFix.gs + ' kt' : ''}${gpsFix.alt != null ? ' · ' + gpsFix.alt + ' ft' : ''} · ±${gpsFix.acc} m`, { direction: 'top', className: 'wp-tip' }).addTo(P.layers.gps);
 }
 
-// SIGWX : carte du dossier (ou capture importée) dont la validité est la plus proche de l'heure du curseur,
-// calée par 3 points touchés (départ, arrivée, un point de la route) pour y poser l'avion.
-const SW_LABEL = { 'MED LON': 'Londres FL100-450', 'HIG LON': 'Londres FL250-630', 'MED WAS': 'Washington FL100-450', 'CAPTURE ': 'Captures' };
+// Cartes du dossier sous la carte de route : SIGWX Lido (Londres / Washington), EUROC Météo-France, profil vertical Lido.
+// Calage automatique : les SIGWX Lido EUR et l'EUROC ont un cadre fixe, modélisé par une conique conforme ajustée
+// sur une vingtaine d'aéroports (écart ~2 à 3 px). « Recaler à la main » (3 touches) reste possible pour une carte
+// au cadre différent ou une capture importée.
+const SW_LABEL = { 'MED LON': 'Londres FL100-450', 'HIG LON': 'Londres FL250-600', 'MED WAS': 'Washington FL100-450', 'CAPTURE ': 'Captures' };
+const AUTO_CAL = {
+  lido: { n: 0.78, lon0: 12, s: [2.227552, 0.072493, 0.497485, -0.695636] },
+  euroc: { n: 1, lon0: -14, s: [2.106878, 0.525698, 0.215224, -0.44353] },
+};
+// Profil vertical Lido (image 1406 × 1110) : départ et arrivée aux bords du graphe, échelle des FL linéaire
+// mais dépendante du niveau maxi du vol : on la mesure sur l'image (graduations de l'axe des FL, 20 FL d'écart en bas).
+const VPROF = { x0: 110 / 1406, x1: 1282 / 1406, y0: 985.4 / 1110, k: 1.8707 / 1110 };
+const vprofAxes = new Map();
+function vprofAxis(img) {
+  const W = img.naturalWidth, H = img.naturalHeight, id = img.src.length + 'x' + W;
+  if (vprofAxes.has(id)) return vprofAxes.get(id);
+  let res = { y0: VPROF.y0 * H, k: VPROF.k * H };
+  try {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, W, H).data;
+    const dark = (x, y, t = 110) => { const i = (y * W + x) * 4; return 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2] < t; };
+    const ya = Math.round(H * 0.135), yb = Math.round(H * 0.89);
+    let ax = 0, best = 0;
+    for (let x = Math.round(W * 0.035); x < Math.round(W * 0.08); x++) { let n = 0; for (let y = ya; y < yb; y++) if (dark(x, y, 100)) n++; if (n > best) { best = n; ax = x; } }
+    const ticks = [];
+    for (let y = Math.round(H * 0.09); y < Math.round(H * 0.9); y++) {
+      let n = 0; for (let x = ax - 8; x < ax - 1; x++) if (dark(x, y)) n++;
+      if (n >= 5) { if (ticks.length && y - ticks[ticks.length - 1].at(-1) <= 2) ticks[ticks.length - 1].push(y); else ticks.push([y]); }
+    }
+    const ys = ticks.map((t) => t.reduce((a, b) => a + b, 0) / t.length).sort((a, b) => b - a);
+    const gaps = ys.slice(0, 9).map((y, i, a) => (i ? a[i - 1] - y : null)).filter(Boolean).sort((a, b) => a - b);
+    if (best > H * 0.5 && gaps.length >= 4) {
+      const k = gaps[Math.floor(gaps.length / 2)] / 20;
+      if (k > H * 0.0008 && k < H * 0.004) res = { y0: ys[0] + 20 * k, k };
+    }
+  } catch { /* image non lisible : échelle par défaut */ }
+  vprofAxes.set(id, res);
+  return res;
+}
+const CHARTS = [['sigwx', 'SIGWX'], ['euroc', 'EUROC Météo-France'], ['vprof', 'Profil vertical']];
 const mercX = (lon) => lon * Math.PI / 180, mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 // Un calage par vol et par type de carte (les cartes Lido d'un même type ont le même cadrage) ; une capture a le sien.
 const calKey = (P, c) => (c.level === 'CAPTURE' ? `${P.leg.flight}|CAPTURE|${c.img.length}` : `${P.leg.flight}|${c.level} ${c.center}`);
@@ -390,54 +428,123 @@ function calPoints(P) {
   const third = mid.sort((a, b) => dist(b) - dist(a))[0];
   return [A, B, third].filter(Boolean).filter((p, i, arr) => i === 0 || far(p, arr[0]) > 1e-4);
 }
-function drawSigwx(P) {
-  const box = P.el.querySelector('.if-sigwx');
-  const list = brief.sigwx?.[P.leg.flight] || [];
-  const ORDER = ['MED LON', 'HIG LON', 'MED WAS'];
-  const rk = (k) => (ORDER.includes(k) ? ORDER.indexOf(k) : 9);
-  const kinds = [...new Set(list.map((x) => `${x.level} ${x.center}`))].sort((a, b) => rk(a) - rk(b) || a.localeCompare(b));
-  if (!kinds.includes(P.swKind)) P.swKind = kinds[0];
+
+const ctrlHtml = () => `<div class="if-bar if-ctl"><label>Décollage (Z) <input class="if-to" type="time"></label><input class="if-slider" type="range" min="0" step="1" value="0"><span class="if-now"></span></div>`;
+function syncCtl(P) {
+  const total = Math.ceil(P.times[P.times.length - 1]);
+  const hm = new Date(P.takeoff).toISOString().slice(11, 16);
+  P.el.querySelectorAll('.if-to').forEach((x) => { if (document.activeElement !== x) x.value = hm; });
+  P.el.querySelectorAll('.if-slider').forEach((x) => { x.max = total; if (document.activeElement !== x) x.value = P.offset; });
+  let txt = `${Z(P.takeoff + P.offset * MIN)} · ${Math.round(P.offset)} min après le décollage`;
+  if (P.live && Date.now() < P.takeoff) txt += ' · pas encore décollé';
+  else if (P.live && Date.now() > P.takeoff + total * MIN) txt += ' · arrivé';
+  P.el.querySelectorAll('.if-now').forEach((x) => { x.textContent = txt; });
+}
+function chartList(P, kind) {
+  const own = (brief.sigwx?.[P.leg.flight] || []).filter((x) => (x.kind || 'sigwx') === kind);
+  if (own.length || kind !== 'euroc') return own;
+  // L'EUROC n'est souvent que dans un des dossiers du jour : elle sert aux deux tronçons.
+  return Object.values(brief.sigwx || {}).flat().filter((x) => x.kind === 'euroc');
+}
+function pxFn(P, kind, pick, W) {
+  const man = cals()[calKey(P, pick)];
+  if (man) return (lat, lon) => { const X = mercX(lon), Y = mercY(lat); return [man.ax[0] * X + man.ax[1] * Y + man.ax[2], man.ay[0] * X + man.ay[1] * Y + man.ay[2]]; };
+  const c = kind === 'euroc' ? AUTO_CAL.euroc : pick.center ? AUTO_CAL.lido : null;
+  if (!c) return null;
+  return (lat, lon) => {
+    const r = Math.tan(Math.PI / 4 - lat * Math.PI / 360) ** c.n, th = c.n * (lon - c.lon0) * Math.PI / 180;
+    const X = r * Math.sin(th), Y = -r * Math.cos(th);
+    return [W * (c.s[0] * X + c.s[1] * Y + c.s[2]), W * (c.s[1] * X - c.s[0] * Y + c.s[3])];
+  };
+}
+// Niveau estimé (FL) à m minutes du décollage : montée jusqu'au T-O-C, paliers (T-O-S), descente après le T-O-D.
+function flAt(leg, times, m) {
+  const total = times[times.length - 1];
+  const k = [[0, 0]];
+  let cur = null;
+  for (const lv of leg.levels || []) {
+    if (lv.id === 'T-O-D') { if (cur != null) k.push([lv.t, cur]); continue; }
+    if (cur == null) k.push([lv.t, lv.fl]); else { k.push([Math.max(lv.prevT, k[k.length - 1][0]), cur]); k.push([lv.t, lv.fl]); }
+    cur = lv.fl;
+  }
+  if (cur == null) { cur = +leg.fl || 350; k.push([Math.min(20, total / 3), cur]); }
+  if (k.length && k[k.length - 1][1] !== 0 && !(leg.levels || []).some((l) => l.id === 'T-O-D')) k.push([Math.max(k[k.length - 1][0], total - 25), cur]);
+  k.push([total, 0]);
+  for (let i = 1; i < k.length; i++) if (m <= k[i][0]) { const f = (m - k[i - 1][0]) / ((k[i][0] - k[i - 1][0]) || 1); return Math.round(k[i - 1][1] + f * (k[i][1] - k[i - 1][1])); }
+  return 0;
+}
+function distAt(P, m) {
+  const pts = P.leg.navPts, t = P.times;
+  P.cum ||= pts.reduce((a, p, i) => (a.push(i ? a[i - 1] + L.latLng(pts[i - 1].lat, pts[i - 1].lon).distanceTo(L.latLng(p.lat, p.lon)) / 1852 : 0), a), []);
+  const D = P.cum;
+  if (m <= 0) return [0, D[D.length - 1]];
+  for (let i = 1; i < t.length; i++) if (t[i] >= m) return [D[i - 1] + (D[i] - D[i - 1]) * (m - t[i - 1]) / ((t[i] - t[i - 1]) || 1), D[D.length - 1]];
+  return [D[D.length - 1], D[D.length - 1]];
+}
+function drawCharts(P) { CHARTS.forEach(([k]) => drawChart(P, k)); }
+function drawChart(P, kind) {
+  const box = P.el.querySelector(`.if-chart[data-kind="${kind}"]`);
+  const S = ((P.ch ||= {})[kind] ||= {});
+  const list = chartList(P, kind);
   const t = P.takeoff + P.offset * MIN;
   const at = new Date(t);
   const mm = at.getUTCDate() * 1440 + at.getUTCHours() * 60 + at.getUTCMinutes();
-  const pick = list.filter((x) => `${x.level} ${x.center}` === P.swKind)
-    .map((x) => ({ ...x, d: /^\d{4}$/.test(x.valid) ? Math.abs(+x.valid.slice(0, 2) * 1440 + +x.valid.slice(2) * 60 - mm) : 0 })).sort((a, b) => a.d - b.d)[0];
-  const head = `<div class="chips">${kinds.map((k) => `<button data-sw="${k}" class="${k === P.swKind ? 'active' : ''}">${SW_LABEL[k] || k}</button>`).join('')}
-    <label class="chipbtn">📷 Importer une carte<input type="file" accept="image/*" hidden class="sw-file"></label></div>`;
-  if (!pick) { box.innerHTML = `<div class="legh">SIGWX</div>${head}<p class="muted">Aucune carte SIGWX dans ce dossier (recharge le dossier pour les extraire) : tu peux importer une capture.</p>`; box.dataset.shown = ''; return; }
+  const nearest = (arr) => arr.map((x) => ({ ...x, d: /^\d{4}$/.test(x.valid) ? Math.abs(+x.valid.slice(0, 2) * 1440 + +x.valid.slice(2) * 60 - mm) : 0 })).sort((a, b) => a.d - b.d)[0];
+  const title = CHARTS.find((c) => c[0] === kind)[1];
+  let pick, chips = '';
+  if (kind === 'sigwx') {
+    const ORDER = ['MED LON', 'HIG LON', 'MED WAS'];
+    const rk = (k) => (ORDER.includes(k) ? ORDER.indexOf(k) : 9);
+    const kinds = [...new Set(list.map((x) => `${x.level} ${x.center}`))].sort((a, b) => rk(a) - rk(b) || a.localeCompare(b));
+    if (!kinds.includes(P.swKind)) P.swKind = kinds[0];
+    pick = nearest(list.filter((x) => `${x.level} ${x.center}` === P.swKind));
+    chips = `<div class="chips">${kinds.map((k) => `<button data-sw="${k}" class="${k === P.swKind ? 'active' : ''}">${SW_LABEL[k] || k}</button>`).join('')}
+      <label class="chipbtn">📷 Importer une carte<input type="file" accept="image/*" hidden class="sw-file"></label></div>`;
+  } else pick = nearest(list);
+  if (!pick) {
+    const msg = kind === 'vprof' ? 'Pas de profil vertical dans ce dossier' : kind === 'euroc' ? 'Pas de carte EUROC dans les dossiers chargés' : 'Aucune carte SIGWX dans ce dossier';
+    if (box.dataset.shown !== 'none|' + P.swKind) { box.dataset.shown = 'none|' + P.swKind; box.innerHTML = `<div class="legh">${title}</div>${chips}<p class="muted">${msg} (recharge le dossier pour extraire les cartes).</p>`; }
+    return;
+  }
   const key = calKey(P, pick);
-  const cal = cals()[key];
-  const caption = `${/^\d{4}$/.test(pick.valid) ? `Valide ${pick.valid.slice(0, 2)}/${pick.valid.slice(2)}00Z, la plus proche de ${Z(t)}` : 'Capture importée'} · ${cal ? 'calée' : 'non calée : touche « Caler » pour poser l\'avion'}`;
-  const shownKey = `${key}|${pick.valid}|${pick.img.length}`; // nouvelle image quand l'heure fait changer de carte (06Z -> 12Z)
-  if (box.dataset.shown !== shownKey || P.swCal) {
+  const man = !!cals()[key];
+  const auto = kind !== 'sigwx' || !!pick.center;
+  const shownKey = `${key}|${pick.valid}|${pick.img.length}|${man}`;
+  if (box.dataset.shown !== shownKey || S.cal) {
     box.dataset.shown = shownKey;
-    box.innerHTML = `<div class="legh">SIGWX</div>${head}
-      <div class="if-bar"><span class="sw-cap muted"></span><button class="small sw-calbtn">${cal ? 'Recaler' : 'Caler'}</button><span class="sw-zb"><button class="small ghost" data-z="in" title="Zoomer">＋</button><button class="small ghost" data-z="out" title="Dézoomer">－</button><button class="small ghost" data-z="fit" title="Carte entière">⟲</button></span>${pick.level === 'CAPTURE' ? '<button class="small ghost sw-del">Supprimer</button>' : ''}</div>
-      <div class="sw-vp"><div class="sw-wrap"><img class="sw-img" alt="SIGWX" src="${pick.img}"><svg class="sw-ov"></svg></div></div>`;
-    P.swZ = zoomable(box.querySelector('.sw-vp'), box.querySelector('.sw-wrap'), () => !P.swCal);
-    box.querySelector('.sw-zb').onclick = (e) => { const z = e.target.closest('[data-z]')?.dataset.z; if (z) P.swZ[z](); };
-    const img = box.querySelector('.sw-img');
-    img.onload = () => drawSigwxOverlay(P, pick, key);
-    box.querySelector('.sw-calbtn').onclick = () => { P.swCal = { key, step: 0, pts: calPoints(P), taps: [] }; drawSigwxOverlay(P, pick, key); };
+    box.innerHTML = `<div class="legh">${title}</div>${chips}${ctrlHtml()}
+      <div class="if-bar"><span class="sw-cap muted"></span>${kind !== 'vprof' ? `<button class="small ghost sw-calbtn">${man || auto ? 'Recaler à la main' : 'Caler'}</button>` : ''}${man && auto ? '<button class="small ghost sw-auto">Calage auto</button>' : ''}${pick.level === 'CAPTURE' ? '<button class="small ghost sw-del">Supprimer</button>' : ''}<span class="sw-zb"><button class="small ghost" data-z="in" title="Zoomer">＋</button><button class="small ghost" data-z="out" title="Dézoomer">－</button><button class="small ghost" data-z="fit" title="Carte entière">⟲</button></span></div>
+      <div class="sw-vp"><div class="sw-wrap"><img class="sw-img" alt="${title}" src="${pick.img}"><svg class="sw-ov"></svg></div></div>`;
+    syncCtl(P);
+    S.z = zoomable(box.querySelector('.sw-vp'), box.querySelector('.sw-wrap'), () => !S.cal);
+    box.querySelector('.sw-zb').onclick = (e) => { const z = e.target.closest('[data-z]')?.dataset.z; if (z) S.z[z](); };
+    box.querySelector('.sw-img').onload = () => chartOverlay(P, kind, pick, key);
+    const cb = box.querySelector('.sw-calbtn');
+    if (cb) cb.onclick = () => { S.cal = { key, pts: calPoints(P), taps: [] }; chartOverlay(P, kind, pick, key); };
+    const au = box.querySelector('.sw-auto');
+    if (au) au.onclick = () => { const c = cals(); delete c[key]; localStorage.setItem('swCal', JSON.stringify(c)); box.dataset.shown = ''; drawChart(P, kind); };
     const del = box.querySelector('.sw-del');
-    if (del) del.onclick = async () => { brief.sigwx[P.leg.flight] = list.filter((x) => x.img !== pick.img); await saveBrief?.(brief); box.dataset.shown = ''; drawSigwx(P); };
+    if (del) del.onclick = async () => { brief.sigwx[P.leg.flight] = (brief.sigwx[P.leg.flight] || []).filter((x) => x.img !== pick.img); await saveBrief?.(brief); box.dataset.shown = ''; drawChart(P, kind); };
     box.querySelector('.sw-wrap').onclick = (e) => {
-      if (!P.swCal) return;
+      if (!S.cal) return;
       const im = box.querySelector('.sw-img'), rc = im.getBoundingClientRect();
-      P.swCal.taps.push([(e.clientX - rc.left) * im.naturalWidth / rc.width, (e.clientY - rc.top) * im.naturalHeight / rc.height]);
-      if (P.swCal.taps.length >= P.swCal.pts.length) {
-        const g = P.swCal.pts.map((p) => [mercX(p.lon), mercY(p.lat), 1]);
-        const ax = solve3(g, P.swCal.taps.map((q) => q[0])), ay = solve3(g, P.swCal.taps.map((q) => q[1]));
+      S.cal.taps.push([(e.clientX - rc.left) * im.naturalWidth / rc.width, (e.clientY - rc.top) * im.naturalHeight / rc.height]);
+      if (S.cal.taps.length >= S.cal.pts.length) {
+        const g = S.cal.pts.map((p) => [mercX(p.lon), mercY(p.lat), 1]);
+        const ax = solve3(g, S.cal.taps.map((q) => q[0])), ay = solve3(g, S.cal.taps.map((q) => q[1]));
         if (ax && ay) { const c = cals(); c[key] = { ax, ay }; localStorage.setItem('swCal', JSON.stringify(c)); }
-        P.swCal = null; box.dataset.shown = ''; drawSigwx(P); return;
+        S.cal = null; box.dataset.shown = ''; drawChart(P, kind); return;
       }
-      drawSigwxOverlay(P, pick, key);
+      chartOverlay(P, kind, pick, key);
     };
   }
-  box.querySelector('.sw-cap').textContent = caption;
-  drawSigwxOverlay(P, pick, key);
+  let cap;
+  if (kind === 'vprof') { const [d, D] = distAt(P, P.offset); cap = `Position estimée : FL${String(flAt(P.leg, P.times, P.offset)).padStart(3, '0')} · ${Math.round(d)} / ${Math.round(D)} NM`; }
+  else if (kind === 'euroc') cap = `EUROC Météo-France${pick.d != null && list.length > 1 ? ' la plus proche de ' + Z(t) : ''} · ${man ? 'calage manuel' : 'calage automatique'}`;
+  else cap = `${/^\d{4}$/.test(pick.valid) ? `Valide ${pick.valid.slice(0, 2)}/${pick.valid.slice(2)}00Z, la plus proche de ${Z(t)}` : 'Capture importée'} · ${man ? 'calage manuel' : auto ? 'calage automatique' : 'non calée : touche « Caler » pour poser l\'avion'}`;
+  box.querySelector('.sw-cap').textContent = cap;
+  chartOverlay(P, kind, pick, key);
 }
-
 // Zoom de la carte SIGWX : pincer / glisser au doigt, molette, double-tap, boutons ＋ － ⟲.
 function zoomable(vp, inner, dblOk) {
   let s = 1, tx = 0, ty = 0, st = null, moved = false;
@@ -480,30 +587,51 @@ function zoomable(vp, inner, dblOk) {
   apply();
   return { in: () => zoomAt(s * 1.6), out: () => zoomAt(s / 1.6), fit: () => { s = 1; tx = ty = 0; apply(); } };
 }
-function drawSigwxOverlay(P, pick, key) {
-  const box = P.el.querySelector('.if-sigwx');
+function chartOverlay(P, kind, pick, key) {
+  const box = P.el.querySelector(`.if-chart[data-kind="${kind}"]`);
+  const S = P.ch[kind];
   const img = box.querySelector('.sw-img'), svg = box.querySelector('.sw-ov');
   if (!img?.naturalWidth) return;
-  svg.setAttribute('viewBox', `0 0 ${img.naturalWidth} ${img.naturalHeight}`);
-  const k = img.naturalWidth / 700;
-  if (P.swCal) {
-    const p = P.swCal.pts[P.swCal.taps.length];
-    svg.innerHTML = P.swCal.taps.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${6 * k}" fill="#ffd400" stroke="#000" stroke-width="${2 * k}"/>`).join('');
-    box.querySelector('.sw-cap').textContent = `Calage ${P.swCal.taps.length + 1}/${P.swCal.pts.length} : touche ${p.id} sur la carte`;
+  const W = img.naturalWidth, H = img.naturalHeight;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const k = W / 700;
+  if (S.cal) {
+    const p = S.cal.pts[S.cal.taps.length];
+    svg.innerHTML = S.cal.taps.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${6 * k}" fill="#ffd400" stroke="#000" stroke-width="${2 * k}"/>`).join('');
+    box.querySelector('.sw-cap').textContent = `Calage ${S.cal.taps.length + 1}/${S.cal.pts.length} : touche ${p.id} sur la carte`;
     return;
   }
-  const cal = cals()[key];
-  if (!cal) { svg.innerHTML = ''; return; }
-  const px = (lat, lon) => { const X = mercX(lon), Y = mercY(lat); return [cal.ax[0] * X + cal.ax[1] * Y + cal.ax[2], cal.ay[0] * X + cal.ay[1] * Y + cal.ay[2]]; };
+  const s = 0.8 * k;
+  if (kind === 'vprof') {
+    const [d, D] = distAt(P, P.offset);
+    const pts = P.leg.navPts;
+    let f = D ? d / D : 0;
+    if (pts[pts.length - 1].lon < pts[0].lon) f = 1 - f; // le profil Lido est tracé d'ouest en est
+    const fl = flAt(P.leg, P.times, P.offset);
+    const ax = vprofAxis(img);
+    const x = W * (VPROF.x0 + f * (VPROF.x1 - VPROF.x0)), y = ax.y0 - ax.k * fl;
+    svg.innerHTML = `<line x1="${x}" y1="${H * 0.06}" x2="${x}" y2="${H * VPROF.y0}" stroke="#000" stroke-width="${3 * k}" opacity=".35"/><line x1="${x}" y1="${H * 0.06}" x2="${x}" y2="${H * VPROF.y0}" stroke="#ffd400" stroke-width="${1.4 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>
+      <g transform="translate(${x} ${y}) scale(${s})">${PLANE_PATHS('#ffd400')}</g>
+      <text x="${x + 16 * k}" y="${y - 10 * k}" font-size="${13 * k}" font-weight="700" fill="#000" stroke="#ffd400" stroke-width="${3 * k}" paint-order="stroke">FL${String(fl).padStart(3, '0')}</text>`;
+    return;
+  }
+  const px = pxFn(P, kind, pick, W);
+  if (!px) { svg.innerHTML = ''; return; }
   const [x, y] = px(...posAt(P.leg, P.times, P.offset));
   const total = P.times[P.times.length - 1];
   const m0 = Math.min(P.offset, Math.max(0, total - 1));
   const [xa, ya] = px(...posAt(P.leg, P.times, m0)), [xb, yb] = px(...posAt(P.leg, P.times, m0 + 1));
   const rot = Math.atan2(xb - xa, -(yb - ya)) * 180 / Math.PI;
-  const s = 0.8 * k;
+  // Route dessinée sur l'EUROC (les SIGWX Lido l'ont déjà).
+  let route = '';
+  if (kind === 'euroc') {
+    const pl = P.leg.navPts.map((p) => px(p.lat, p.lon).map((v) => v.toFixed(1)).join(',')).join(' ');
+    route = `<polyline points="${pl}" fill="none" stroke="#fff" stroke-width="${5 * k}" stroke-linejoin="round" opacity=".9"/><polyline points="${pl}" fill="none" stroke="#c000a0" stroke-width="${2.2 * k}" stroke-linejoin="round"/>`
+      + P.leg.navPts.map((p) => { const [a, b] = px(p.lat, p.lon); return `<circle cx="${a}" cy="${b}" r="${2.2 * k}" fill="#fff" stroke="#c000a0" stroke-width="${1.2 * k}"/>`; }).join('');
+  }
   let gps = '';
   if (gpsFix) { const [gx, gy] = px(gpsFix.lat, gpsFix.lon); gps = `<g transform="translate(${gx} ${gy}) rotate(${gpsFix.hdg ?? 0}) scale(${s})">${PLANE_PATHS('#00e5ff')}</g>`; }
-  svg.innerHTML = `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})">${PLANE_PATHS('#ffd400')}</g>${gps}`;
+  svg.innerHTML = `${route}<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})">${PLANE_PATHS('#ffd400')}</g>${gps}`;
 }
 const PLANE_PATHS = (color) => `<g fill="none" stroke-linecap="round"><path stroke="#000" stroke-width="5" d="M0 -15 V14 M-14 -2 H14 M-6 12 H6"/><path stroke="${color}" stroke-width="2.4" d="M0 -15 V14 M-14 -2 H14 M-6 12 H6"/></g>`;
 

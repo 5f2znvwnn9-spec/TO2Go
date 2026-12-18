@@ -1,15 +1,15 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.9';
-import * as db from './db.js?v=0.9.9';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.9';
-import { isAvioBook } from './aviobook.js?v=0.9.9';
-import { buildPreparation } from './prep.js?v=0.9.9';
-import { renderPrep } from './render.js?v=0.9.9';
-import { openInflight } from './inflight.js?v=0.9.9';
-import * as drive from './drive.js?v=0.9.9';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.10.0';
+import * as db from './db.js?v=0.10.0';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.10.0';
+import { isAvioBook } from './aviobook.js?v=0.10.0';
+import { buildPreparation } from './prep.js?v=0.10.0';
+import { renderPrep } from './render.js?v=0.10.0';
+import { openInflight } from './inflight.js?v=0.10.0';
+import * as drive from './drive.js?v=0.10.0';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.9';
+export const APP_VERSION = '0.10.0';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -83,8 +83,37 @@ async function pdfToText(file, onProgress) {
 }
 
 // Cartes SIGWX du dossier (pages « SIGWX_HIG_LON_FIX_1706.GIF ») : page rendue, recadrée, remise à l'endroit.
+async function imageBox(page, vp) {
+  try {
+    const ops = await page.getOperatorList(), O = pdfjs.OPS;
+    const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+    let ctm = [1, 0, 0, 1, 0, 0], best = null;
+    const stack = [];
+    ops.fnArray.forEach((fn, i) => {
+      if (fn === O.save) stack.push(ctm);
+      else if (fn === O.restore) ctm = stack.pop() || ctm;
+      else if (fn === O.transform) ctm = mul(ctm, ops.argsArray[i]);
+      else if (fn === O.paintImageXObject || fn === O.paintInlineImageXObject || fn === O.paintJpegXObject) {
+        const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => vp.convertToViewportPoint(ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]));
+        const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+        const b = [Math.max(0, Math.round(Math.min(...xs))), Math.max(0, Math.round(Math.min(...ys))), Math.min(vp.width, Math.round(Math.max(...xs))), Math.min(vp.height, Math.round(Math.max(...ys)))];
+        const area = (b[2] - b[0]) * (b[3] - b[1]);
+        if (!best || area > best.area) best = { b, area };
+      }
+    });
+    return best && best.area > vp.width * vp.height * 0.05 ? best.b : null;
+  } catch { return null; }
+}
 async function extractSigwx(file, pages) {
-  const want = pages.map((t, i) => [i + 1, /SIGWX_(MED|HIG)_(LON|WAS)_FIX_(\d{4})/.exec(t)]).filter(([, m]) => m);
+  // SIGWX Lido, profil vertical Lido (VertProf.GIF) et EUROC Météo-France (page image « Données du … UTC »).
+  const want = pages.map((t, i) => {
+    const s = /SIGWX_(MED|HIG)_(LON|WAS)_FIX_(\d{4})/.exec(t);
+    if (s) return [i + 1, { kind: 'sigwx', level: s[1], center: s[2], valid: s[3] }];
+    if (/VertProf\.GIF/.test(t)) return [i + 1, { kind: 'vprof', level: 'VPROF', center: '', valid: '' }];
+    const e = /^\s*Données du \S+ (\d{1,2}) .{3,25}? à (\d{2}):\d{2} UTC\s*$/.exec(t);
+    if (e) return [i + 1, { kind: 'euroc', level: 'EUROC', center: '', valid: '' }];
+    return [i + 1, null];
+  }).filter(([, m]) => m);
   if (!want.length) return [];
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
   const out = [];
@@ -95,7 +124,8 @@ async function extractSigwx(file, pages) {
     const g = c.getContext('2d', { willReadFrequently: true });
     g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     await page.render({ canvasContext: g, viewport: vp }).promise;
-    // Plus grande zone non blanche = l'image de la carte (on ignore la ligne de titre).
+    // Emprise exacte de la plus grande image de la page (opérateurs PDF) ; à défaut, plus grande zone non blanche.
+    const box = await imageBox(page, vp);
     const d = g.getImageData(0, 0, c.width, c.height).data;
     const rowInk = (y) => { let k = 0; for (let x = 0; x < c.width; x += 4) { const i = (y * c.width + x) * 4; if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) k++; } return k; };
     const colInk = (x, y0, y1) => { let k = 0; for (let y = y0; y < y1; y += 4) { const i = (y * c.width + x) * 4; if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) k++; } return k; };
@@ -105,6 +135,7 @@ async function extractSigwx(file, pages) {
     let x0 = 0, x1 = c.width - 1;
     while (x0 < x1 && colInk(x0, y0, y1) < (y1 - y0) / 16) x0++;
     while (x1 > x0 && colInk(x1, y0, y1) < (y1 - y0) / 16) x1--;
+    if (box) [x0, y0, x1, y1] = box;
     const w = x1 - x0, h = y1 - y0;
     if (w < 100 || h < 100) continue;
     // Les cartes Lido sont couchées (texte de haut en bas) : rotation de 90° vers la gauche si elles sont plus hautes que larges.
@@ -113,7 +144,7 @@ async function extractSigwx(file, pages) {
     const rg = r.getContext('2d');
     if (portrait) { rg.translate(0, w); rg.rotate(-Math.PI / 2); }
     rg.drawImage(c, x0, y0, w, h, 0, 0, w, h);
-    out.push({ level: m[1], center: m[2], valid: m[3], img: r.toDataURL('image/jpeg', 0.82) });
+    out.push({ ...m, img: r.toDataURL('image/jpeg', 0.82) });
   }
   pdf.destroy();
   return out;

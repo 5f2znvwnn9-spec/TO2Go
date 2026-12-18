@@ -1,12 +1,12 @@
 // Lecture d'un dossier de vol AvioBook (export PDF Transavia, un leg par dossier).
-// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.9.98:15 », pages Overview,
+// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.10.08:15 », pages Overview,
 // Messages, OFP Lido, Weather et Notams classés par rôle de terrain.
 
 const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
 export const isAvioBook = (text) => /\bTO\d{3,4}[A-Z]?\s+>>\s+[A-Z]{4}\s+>>\s+[A-Z]{4}\s+>>/.test(text);
 
-// « Dec 17, 20.9.98:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
+// « Dec 17, 20.10.08:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
 export function parseDate(s) {
   const m = /\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})(?: (\d{2}):(\d{2}))?/.exec(s || '');
   if (!m) return null;
@@ -297,13 +297,18 @@ export function parseNavLog(raw, dep, dest) {
   }
   const a = raw.indexOf('WAYPNT TRK');
   const tte = {};
-  let tropo = null, tocTemp = null, pending = null;
+  let tropo = null, tocTemp = null, pending = null, lastT = 0;
+  const levels = []; // T-O-C / T-O-S avec niveau, T-O-D : profil vertical estimé
   if (a >= 0) {
     const zone = raw.slice(a, raw.indexOf('DESTINATION ALTERNATE', a) > 0 ? raw.indexOf('DESTINATION ALTERNATE', a) : a + 8000);
     for (const line of zone.split('\n')) {
       const w = /^(\S+) .*?\.{4}\/\.{4}\s*(.*)$/.exec(line.trim());
       if (w) {
         if (pending != null && !(w[1] in tte)) tte[w[1]] = pending;
+        const lv = w[2].trim().split(/\s+/)[0];
+        if (/^T-O-[A-CE-Z]$/.test(w[1]) && /^\d{3}$/.test(lv) && tte[w[1]] != null) levels.push({ id: w[1], fl: +lv, t: tte[w[1]], prevT: lastT });
+        if (w[1] === 'T-O-D' && tte[w[1]] != null) levels.push({ id: 'T-O-D', t: tte[w[1]], prevT: lastT });
+        if (tte[w[1]] != null) lastT = tte[w[1]];
         if (w[1] === 'T-O-C') {
           const f = w[2].trim().split(/\s+/);
           // « 390 39 -65 209/059 5.5 » : FL, TP, TMP, vent, EFOB
@@ -316,7 +321,7 @@ export function parseNavLog(raw, dep, dest) {
       if (t2) pending = +t2[2].slice(0, 2) * 60 + +t2[2].slice(2);
     }
   }
-  return { pts, tte, tropo, tocTemp };
+  return { pts, tte, tropo, tocTemp, levels };
 }
 
 // Lignes utiles de l'OFP : contingence (type, ERA et fenêtre), attente indicative.
