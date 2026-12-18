@@ -9,7 +9,9 @@ let token = null, tokenExp = 0, tokenClient = null, gisLoading = null;
 // Jeton gardé sur l'appareil jusqu'à son expiration (1 h) : la synchro automatique au démarrage n'ouvre pas de fenêtre.
 try { const t = JSON.parse(localStorage.getItem('gTok') || 'null'); if (t && t.exp > Date.now()) { token = t.token; tokenExp = t.exp; } } catch { /* rien */ }
 
-export const clientId = () => (localStorage.getItem('gClientId') || '').trim();
+// ID client OAuth « Web » de TO2Go (public, lié à l'origine GitHub Pages) ; modifiable dans Réglages.
+const DEFAULT_CLIENT_ID = '432481639687-vio4sacm88d8o6dskb9hq09nck3glcut.apps.googleusercontent.com';
+export const clientId = () => (localStorage.getItem('gClientId') || '').trim() || DEFAULT_CLIENT_ID;
 export const folderNames = () => (localStorage.getItem('gFolders') || 'Manuel de route, Accès').split(',').map((x) => x.trim()).filter(Boolean);
 export const isConnected = () => !!token && Date.now() < tokenExp;
 export const wasConnected = () => localStorage.getItem('gConnected') === '1';
