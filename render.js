@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.13';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.14';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -17,7 +17,8 @@ const table = (rows, head) => `<table class="pt">${head ? `<thead><tr>${head.map
 const bul = (items) => `<ul class="b">${items.filter(Boolean).map((x) => `<li>${x}</li>`).join('')}</ul>`;
 const lib = (q, label) => `<button class="link" data-libsearch="${esc(q)}">📖 ${esc(label || q)}</button>`;
 const mono = (s) => `<span class="mono">${s}</span>`;
-const LEVEL = { 'élevé': 'hi', 'modéré': 'mid', 'faible': 'lo', 'temps froid': 'mid' };
+const noRef = (x) => String(x || '').replace(/\s*\(?\b[0-9A-Z]{1,3}\d{2,5}\/\d{2}\b\)?/g, '');
+const LEVEL = { 'élevé': 'hi', 'modéré': 'mid', 'faible': 'lo', 'temps froid': 'yel' };
 const fr = (s) => esc(s);
 // Valeurs des fiches STATION INFO en français.
 const st = (x) => (x == null ? NF : esc(x.replace(/^YES\b/, 'oui').replace(/^NO\b/, 'non').replace(/\bALLOWED\b/, 'autorisé').replace(/\bNOT AVAILABLE\b/, 'non disponible')
@@ -60,7 +61,7 @@ function missionCard(l, b) {
   return `<div class="mission">
     <div class="m-top">
       <div><div class="big">✈ ${esc(l.dep)}</div><div class="sub">${esc(l.depIata || '')} · ${esc((l.depName || '').toUpperCase())}</div></div>
-      <div class="m-mid"><div class="fl">${esc(l.flight)} <small>${esc(l.callsign || '')}</small></div>
+      <div class="m-mid"><div class="fl">${esc(l.flight)}</div>
         <span class="pill2">${ofp}</span>
         <div class="sub"><b>FLIGHT TIME</b> ${l.trip ? hm(l.trip) : '—'} · <b>BLOCK OFP</b> ${l.fuel?.block ? kg(l.fuel.block) + ' kg' : '—'} · <b>FL</b> ${esc(crzFl(l) || '—')}</div></div>
       <div class="r"><div class="big">${esc(l.dest)}</div><div class="sub">${esc(l.destIata || '')} · ${esc((l.destName || '').toUpperCase())}</div><div class="sub">${alt}</div></div>
@@ -80,7 +81,7 @@ export function renderPrep(b, adName = (x) => x) {
   const L = b.legs;
   const A = L[0], R = L.length > 1 ? L[L.length - 1] : null;
   const cols = R ? [A, R] : [A];
-  const H = ['', ...cols.map((l, i) => `${i ? 'Retour' : 'Aller'} ${esc(l.flight)}${l.callsign ? ' · ' + esc(l.callsign) : ''}`)];
+  const H = ['', ...cols.map((l, i) => `${i ? 'Retour' : 'Aller'} ${esc(l.flight)}`)];
   const row = (label, f) => [`<b>${label}</b>`, ...cols.map(f)];
   const W = b.wxByLeg;
   const city = (ad) => cityName(ad);
@@ -108,8 +109,8 @@ export function renderPrep(b, adName = (x) => x) {
   const mission = sec(1, 'MISSION') + L.map((l) => missionCard(l, b)).join('') + table([
     row('PAX', (l) => (l.pax ? `<b class="big3">${esc(l.pax)}</b> ${l.paxDetail ? '· ' + esc(l.paxDetail.replace(/enfants/, 'childs')) : ''}${l.ssr && Object.keys(l.ssr).length ? ' · ' + Object.entries(l.ssr).map(([k, n]) => `${n} ${k}`).join(' · ') : ''}` : NF)),
     row('Provenance avion', (l) => {
-      if (l.partial) return `${esc(l.reg || A.reg || '')} après ${esc(A.flight)} (arrivée ${esc(A.dest)} prévue ${fmtZ(A.sta)})`;
-      return l.prev ? `${esc(l.prev.dep)} ${esc(city(l.prev.dep))}, ${esc(l.prev.flight)} (arrivée ${esc(l.dep)} ${fmtZ(l.prev.sta)}${l.prev.sta && l.std && l.std - l.prev.sta > 6 * 3600e3 ? ' la veille' : ''})` : NF;
+      const from = l.partial ? A.dep : l.prev?.dep;
+      return from ? `<b class="adc">${esc(from)}</b>` : NF;
     }),
     [`<b>PEQ</b>`, `${peq || NF}${rep?.gate ? ` · poste départ <b>${esc(rep.gate)}</b>` : ''}`],
   ], H);
@@ -146,10 +147,10 @@ export function renderPrep(b, adName = (x) => x) {
   const wxRow = (label, w, l) => {
     if (!w) return null;
     const qfu = l.partial ? `${w.plan?.rwy ? planCell(w.plan, { dep: w.role === 'Départ' }) + '<br>' : ''}<small class="nf">OFP retour non chargé</small>` : planCell(w.plan, { dep: w.role === 'Départ', proc: w.proc });
-    return [`<b>${label}</b><div class="muted">fenêtre ${fmtZ(w.from).slice(0, 5)}-${fmtZ(w.to)}</div>`, `<div class="mono">${w.metar ? wxHi(w.metar) : NF}</div><div class="mono">${w.taf ? 'TAF ' + tafMarked(w) : NF}</div>${w.borrowed ? '<small class="muted">TAF du dossier aller</small>' : ''}`, qfu];
+    return [`<b>${label}</b><div class="muted">[${fmtZ(w.from).slice(0, 5)}–${fmtZ(w.to).slice(0, 5)}Z]</div>`, `<div class="mono">${w.metar ? wxHi(w.metar) : NF}</div><div class="mono">${w.taf ? 'TAF ' + tafMarked(w) : NF}</div>${w.borrowed ? '<small class="muted">TAF du dossier aller</small>' : ''}`, qfu];
   };
   const meteo = sec(4, 'MÉTÉO DÉPART / DESTINATION / DÉGAGEMENTS', `METAR / TAF : ${L.filter((l) => !l.partial).map((l) => `${esc(l.flight)} OFP ${esc(l.ofpVersion || '?')}`).join(' · ')}`)
-    + `<table class="pt wx"><thead><tr><th>Terrain</th><th>METAR · TAF <small>(surligné = fenêtre utile)</small></th><th>Piste en service · approche · minima</th></tr></thead><tbody>${cols.map((l, i) => {
+    + `<table class="pt wx"><thead><tr><th>Terrain</th><th>METAR · TAF</th><th>Piste en service · approche · minima</th></tr></thead><tbody>${cols.map((l, i) => {
       const w = W[l.flight] || {};
       const p = i ? 'Retour · ' : '';
       return [wxRow(`${p}${i ? 'dép.' : 'Départ'} ${esc(l.dep)}`, w.dep, l), wxRow(`${p}${i ? 'dest.' : 'Arrivée'} ${esc(l.dest)}`, w.dest, l), wxRow(`${p}ALTN ${esc(l.altn || '')}`, w.altn, l), wxRow(`${p}ERA ${esc(l.era || '')}`, w.era, l)]
@@ -162,14 +163,13 @@ export function renderPrep(b, adName = (x) => x) {
     [`<b>${esc(A.depIata || A.dep)} · départs</b>`, NF, NF, NF], [`<b>${esc(A.destIata || A.dest)} · arrivées</b>`, NF, NF, NF],
     [`<b>Derniers 5 vols ${esc(A.flight)}</b>`, `${NF} : pas de réseau ou hors ligne`, '', ''],
   ]);
-  const tsv = sec(6, 'TSV', rep?.tz ? `Flight Report · fin max en heure locale base (${esc(rep.tz)})` : '') + (rep?.crew?.length
-    ? table([['<b>Fonction</b>', '<b>TSV prévu</b>', '<b>Max sans marge CDB</b>', '<b>Max avec marge CDB</b>'],
-      ...uniqBy(rep.crew, (c) => [c.fdp, c.maxFdp, c.maxFdpCdb].join()).map((c) => {
+  const tsv = sec(6, 'TSV', rep?.tz ? `heures base ${esc(rep.tz)}` : '') + (rep?.crew?.length
+    ? table(uniqBy(rep.crew, (c) => [c.fdp, c.maxFdp, c.maxFdpCdb].join()).map((c) => {
         const same = rep.crew.filter((x) => x.fdp === c.fdp && x.maxFdp === c.maxFdp && x.maxFdpCdb === c.maxFdpCdb);
         const label = same.length === rep.crew.length ? 'PNT · PNC' : same.map((x) => x.role).join(' · ');
         return [`<b>${esc(label)}</b>`, `<b>${esc(c.fdp)}</b>${rep.blk ? ` · block ${esc(rep.blk)}` : ''}`, `${esc(c.maxFdp)} · arrivée au plus tard <b>${esc(c.lastArr)}</b>`, `${esc(c.maxFdpCdb)} · arrivée au plus tard <b>${esc(c.lastArrCdb)}</b>`];
-      })])
-    : table([['<b>Fonction</b>', '<b>TSV prévu</b>', '<b>Max sans marge CDB</b>', '<b>Max avec marge CDB</b>'], ['<b>PNT · PNC</b>', NF, NF, NF]]));
+      }), ['', 'TSV prévu', 'Max sans marge CDB', 'Max avec marge CDB'])
+    : '');
   const aoiAds = [...new Set(L.flatMap((l) => [l.dep, l.dest]))];
   const aoi = sec(7, 'AOI', 'extraits de la Bibliothèque (dossier AOI)') + `<table class="pt"><tbody>${aoiAds.map((ad) => {
     const s = b.station?.[ad];
@@ -202,13 +202,13 @@ export function renderPrep(b, adName = (x) => x) {
   }).join('')}</tbody></table>`;
 
   // 9 · TEM
-  const tem = sec(9, 'TEM', '<span class="lg hi">élevé</span> <span class="lg mid">modéré</span> <span class="lg lo">faible</span>')
-    + (b.tem.length ? b.tem.map((t, i) => `<div class="tem ${LEVEL[t.level]}"><div class="dot" title="${esc(t.level)}">${i + 1}</div><div><b class="tt">${esc(t.title.toUpperCase())}</b>
-      <div><b>Pourquoi</b> : ${fr(t.why)}</div><div><b>Parade</b> : ${fr(t.parade)}</div></div></div>`).join('') : '<p class="muted">Aucune menace particulière détectée.</p>');
+  const tem = sec(9, 'TEM')
+    + (b.tem.length ? b.tem.map((t, i) => `<div class="tem ${LEVEL[t.level]}"><div class="dot"></div><div><b class="tt">${esc(t.title.toUpperCase())}</b>
+      <div><b>Pourquoi</b> : ${fr(noRef(t.why))}</div><div><b>Parade</b> : ${fr(t.parade)}</div></div></div>`).join('') : '<p class="muted">Aucune menace particulière détectée.</p>');
 
   // 10 · FUEL
   const fuel = sec(10, 'FUEL', 'chapitre clé') + table([
-    row('Fuel prévu', (l) => (l.partial ? `bloc prévu ${kg(l.fuel?.block)} kg <small class="nf">(OFP retour à charger)</small>` : `<b class="big3">${kg(l.fuel?.tof)} kg</b> plan TOF <small>(block ${kg(l.fuel?.block)} · trip ${kg(l.fuel?.trip)} · CONT ${kg(l.fuel?.cont)}${l.contType ? ' ' + esc(l.contType) : ''} · ALTN ${esc(l.altn || '')} ${kg(l.fuel?.altn)} · final ${kg(l.fuel?.final)})</small>`)),
+    row('Fuel prévu', (l) => (l.partial ? `<b class="big3">${kg(l.fuel?.block)} kg</b>` : `<b class="big3">${kg(l.fuel?.tof)} kg</b>`)),
     row('Fuel proposé', (l) => { const f = b.fuel[l.flight]; return f?.proposed ? `<b class="huge">${kg(f.proposed)} kg</b>${f.add ? ` <span class="tag warn">+${kg(f.add)} kg</span>` : ' <span class="tag ok">= OFP</span>'}` : NF; }),
     row('Menaces', (l) => {
       const f = b.fuel[l.flight];
@@ -223,7 +223,7 @@ export function renderPrep(b, adName = (x) => x) {
   const trip = A.trip ? A.trip.replace(/^(\d{2}):?(\d{2})$/, (m, h, mi) => `${+h} h ${mi}`) : null;
   const pnc = sec(11, 'BRIEFING PNC') + table([
     ['<b>Avion</b>', `${esc(A.reg || '')} ${A.prev ? `arrive de ${esc(city(A.prev.dep))} (${esc(A.prev.flight)}) à ${fmtLT(A.prev.sta, A.dep)} LT` : ''}`],
-    ['<b>Vol</b>', `${trip ? trip + ' de vol' : NF} · ${A.pax ? esc(A.pax) + ' PAX' : 'PAX ' + NF}${rep?.gate ? ` · poste ${esc(A.depIata || A.dep)} <b>${esc(rep.gate)}</b>` : ''} · créneau ${NF}`],
+    ['<b>Vol</b>', `${trip ? trip + ' de vol' : NF} · ${A.pax ? esc(A.pax) + ' PAX' : 'PAX ' + NF}${rep?.gate ? ` · poste ${esc(A.depIata || A.dep)} <b>${esc(rep.gate)}</b>` : ''}`],
     ['<b>Météo</b>', [wA.dep && `${esc(city(A.dep))} : ${esc(wA.dep.short || 'RAS')}`, wA.dest && `${esc(city(A.dest))} : ${esc(wA.dest.short || 'RAS')}`, wA.altn && `${esc(city(A.altn))} : ${esc(wA.altn.short || 'RAS')}`].filter(Boolean).join('. ') + '.'],
     ['<b>Turbulence</b>', NF],
   ]);
@@ -269,7 +269,6 @@ export function renderPrep(b, adName = (x) => x) {
   const nadpOf = (ad) => { const n = b.station?.[ad]?.nadp; return n ? `${ad} NADP ${String(n).replace(/^NADP\s*/i, '')}` : null; };
   const nadps = [...new Set(L.flatMap((l) => [l.dep, l.dest]))].map(nadpOf).filter(Boolean);
   const fms = sec(12, 'FMS', 'pages MCDU') + cols.map(fmsLeg).join('') + table([
-    A.route ? ['<b>Route ATC</b>', mono(esc(A.route))] : null,
     clbOf(A).length ? ['<b>OptiClimb</b>', clbOf(A).map(([sp, f2]) => `<div class="clb"><b>${sp}</b> jusqu'au <b>FL${f2}</b></div>`).join('')] : null,
     nadps.length ? ['<b>NADP</b>', `<b>${nadps.map(esc).join(' · ')}</b>`] : null,
   ]);

@@ -408,3 +408,9 @@ table.pt.sun2 td { vertical-align:top; } table.pt.sun2 td small { display:block;
 @media (max-width:600px) { .ppv .fthr div { font-size:14px; } .tile .ckin { font-size:13px; } }
 table.pt.sun2 td small.sw { font-size:11.5px; color:#334; margin-top:2px; }
 .sybtns { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; } .sybtns button { padding:8px 12px; border-radius:8px; border:0; background:var(--accent); color:#fff; font-size:14px; } .sybtns button.ghost { background:transparent; color:var(--fg); border:1px solid var(--muted); }
+/* v0.11.14 : pastilles TEM sans numéro, 4 couleurs ; soleil : position et niveau lisibles */
+.ppv .tem .dot { width:18px; height:18px; min-width:18px; margin-top:3px; }
+.ppv .tem.yel .dot { background:#f4c20d; } .tem.yel { border-color:#f4c20d; }
+.ppv .fthr.yel { border-color:#f4c20d; }
+table.pt.sun2 td small.sw { font-size:14px; color:#123; font-weight:700; margin-top:2px; }
+table.pt.sun2 td small.sw i { font-style:normal; font-weight:500; color:#445; }
