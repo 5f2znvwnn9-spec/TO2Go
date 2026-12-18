@@ -1,15 +1,18 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.9.2';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.9.2';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.9.3';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.9.3';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-let map, layers = {}, data = null, brief = null, legIdx = 0, takeoff = null, offset = 0;
+import { rwyPlan } from './rwy.js?v=0.9.3';
+
+let data = null, brief = null, panels = [], liveWx = {};
+const NM100 = 100;
 
 async function loadData() {
   if (data) return data;
@@ -19,24 +22,32 @@ async function loadData() {
   return data;
 }
 
-function initMap() {
-  map = L.map('ifMap', { zoomControl: true, attributionControl: true, minZoom: 3, maxZoom: 9, maxBounds: [[0, -50], [80, 80]], worldCopyJump: false }).setView([45, 8], 4);
+function initMap(el) {
+  const map = L.map(el, { zoomControl: true, attributionControl: true, minZoom: 3, maxZoom: 9, maxBounds: [[0, -50], [80, 80]], worldCopyJump: false }).setView([45, 8], 4);
   L.tileLayer('tiles/{z}/{x}/{y}.jpg', { maxNativeZoom: 7, maxZoom: 9, bounds: BOUNDS, errorTileUrl: '',
     attribution: 'Relief NASA Blue Marble · côtes Natural Earth · FIR VATSpy (CC BY-SA 4.0), indicatif, pas pour la navigation' }).addTo(map);
   map.createPane('night'); map.getPane('night').style.zIndex = 350; map.getPane('night').style.pointerEvents = 'none';
   L.geoJSON(data.borders, { style: { color: '#ffffff', weight: 0.8, opacity: 0.55 }, interactive: false }).addTo(map);
+  const layers = {};
   layers.fir = L.geoJSON(data.fir, {
-    style: (f) => ({ color: '#ffffff', weight: 1, opacity: 0.85, dashArray: '2 4', fill: false }),
+    style: () => ({ color: '#ffffff', weight: 1, opacity: 0.85, dashArray: '2 4', fill: false }),
     onEachFeature: (f, l) => l.bindTooltip(`${f.properties.id}${f.properties.name ? ' · ' + f.properties.name : ''}`, { sticky: true, className: 'fir-tip' }),
   }).addTo(map);
-  layers.route = L.layerGroup().addTo(map);
-  layers.ads = L.layerGroup().addTo(map);
-  layers.firIn = L.layerGroup().addTo(map);
-  layers.plane = L.layerGroup().addTo(map);
+  for (const k of ['auth', 'route', 'ads', 'firIn', 'plane']) layers[k] = L.layerGroup().addTo(map);
+  return { map, layers };
 }
 
 // --------------------------------------------------------------- route et temps
-function legs() { return (brief?.legs || []).filter((l) => l.navPts?.length > 1); }
+// Legs avec tracé ; un leg sans dossier (retour non chargé) reçoit un tracé direct départ -> arrivée.
+function legs() {
+  return (brief?.legs || []).map((l) => {
+    if (l.navPts?.length > 1) return l;
+    const a = data?.ap[l.dep], b = data?.ap[l.dest];
+    if (!a || !b) return null;
+    const blockMin = l.sta && l.std ? (l.sta - l.std) / MIN - 15 : 150;
+    return { ...l, direct: true, navPts: [{ id: l.dep, lat: a[0], lon: a[1] }, { id: l.dest, lat: b[0], lon: b[1] }], tte: { [l.dest]: blockMin } };
+  }).filter(Boolean);
+}
 function routeTimes(leg) {
   // Temps cumulé (min) à chaque point ; points sans TTE interpolés à la distance.
   const pts = leg.navPts, tte = leg.tte || {};
@@ -62,7 +73,7 @@ function posAt(leg, times, min) {
 }
 
 // --------------------------------------------------------------- ombre jour / nuit
-function nightOverlay(ts) {
+function nightOverlay(P, ts) {
   const W = 200, H = 140;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d'); const img = g.createImageData(W, H);
@@ -83,44 +94,40 @@ function nightOverlay(ts) {
     }
   }
   g.putImageData(img, 0, 0);
-  if (layers.night) layers.night.setUrl(c.toDataURL());
-  else layers.night = L.imageOverlay(c.toDataURL(), BOUNDS, { pane: 'night', opacity: 1, className: 'night' }).addTo(map);
+  if (P.layers.night) P.layers.night.setUrl(c.toDataURL());
+  else P.layers.night = L.imageOverlay(c.toDataURL(), BOUNDS, { pane: 'night', opacity: 1, className: 'night' }).addTo(P.map);
 }
 
 // --------------------------------------------------------------- terrains
-function windOf(s) {
-  const all = [...String(s || '').matchAll(/\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b/g)];
-  const m = all[all.length - 1];
-  return m ? { dir: m[1] === 'VRB' ? null : +m[1], spd: +m[2], gust: m[3] ? +m[3] : null, txt: m[0] } : null;
-}
-function probableRwy(icao, wind) {
-  const a = data.ap[icao];
-  if (!a || !wind) return null;
-  if (wind.dir == null || wind.spd < 5) return { txt: `vent faible (${wind.txt}) : piste préférentielle, à confirmer à l'ATIS` };
-  const best = a[5].filter((r) => r[1] != null).map((r) => ({ id: r[0], hw: Math.round(wind.spd * Math.cos((wind.dir - r[1]) * Math.PI / 180)), xw: Math.round(Math.abs(wind.spd * Math.sin((wind.dir - r[1]) * Math.PI / 180))) }))
-    .sort((x, y) => y.hw - x.hw)[0];
-  return best ? { id: best.id, txt: `RWY ${best.id} probable (${wind.txt} : face ${best.hw} kt, travers ${best.xw} kt)` } : null;
-}
+const linesOf = (ad) => (brief.notams?.[ad]?.list || []).map((n) => n.line?.txt || '');
 function adPopup(ad, role, w, extra = {}) {
   const a = data.ap[ad];
-  const st = brief.station?.[ad];
-  const wind = windOf(extra.tafWin || w?.tafWin) || windOf(w?.metar);
-  const pr = probableRwy(ad, wind);
-  const cat = (w?.cat || extra.cat || []).join(' · ');
-  const ilsRwy = pr?.id && cat && new RegExp(`\\b${pr.id}\\b`).test(cat);
+  const st = brief.station?.[ad] || brief.stationAll?.[ad];
+  const live = liveWx[ad];
+  const metar = live?.metar || w?.metar || brief.wxAll?.[ad]?.metar;
+  const tafW = extra.tafWin || w?.tafWin;
+  const taf = live?.taf || (!tafW ? brief.wxAll?.[ad]?.taf : null);
+  const plan = w?.plan || extra.plan || rwyPlan(ad, { wxText: tafW || taf || metar, cat: st?.cat || [], lines: linesOf(ad), ap: data.ap });
   return `<div class="adpop"><b>${esc(ad)}</b> ${esc(a?.[2] || '')} <small>${esc(role)}</small>
-    ${w?.metar ? `<div class="mono"><b>METAR</b> ${esc(w.metar)}</div>` : ''}
-    <div class="mono"><b>TAF utile</b> ${esc(extra.tafWin || w?.tafWin || 'non trouvé')}</div>
-    <div><b>Piste</b> : ${w?.rwy ? `OFP RWY ${esc(w.rwy)}${w.proc ? ' · ' + esc(w.proc) : ''} · ` : ''}${pr ? esc(pr.txt) : 'non trouvé'}</div>
-    <div><b>Approche</b> : ${ilsRwy ? `ILS probable sur la ${esc(pr.id)} (${esc(cat)})` : cat ? esc(cat) : 'non trouvé'} <small>(station info ; IAC du jour à vérifier)</small></div>
+    ${metar ? `<div class="mono"><b>METAR</b> ${esc(metar)}${live?.metar ? ' <small>(en ligne)</small>' : ''}</div>` : ''}
+    ${tafW ? `<div class="mono"><b>TAF utile</b> ${esc(tafW)}</div>` : taf ? `<div class="mono"><b>TAF</b> ${esc(taf)}${live?.taf ? ' <small>(en ligne)</small>' : ''}</div>` : '<div class="mono">TAF non trouvé</div>'}
+    <div><b>Piste</b> : ${plan?.rwy ? `<b class="qfu">${esc(plan.rwy)}</b> <small>(${plan.src === 'OFP' ? 'OFP' : plan.src === 'vent' ? 'vent ' + esc(plan.windTxt) : 'vent faible'})</small>` : 'non trouvé'}${plan?.wind ? ` · ${esc(plan.wind)} possible` : ''}</div>
+    ${plan?.apch ? `<div><b>Approche</b> : ${esc(plan.apch)}</div><div><small>${plan.minima.map(esc).join('<br>')}</small></div>` : ''}
     ${a ? `<div><small>Altitude ${a[4]} ft · pistes ${a[5].filter((r, i) => i % 2 === 0).map((r) => esc(r[0])).join(', ')}</small></div>` : ''}
     ${st?.cpdlc ? `<div><small>CPDLC ${esc(st.cpdlc)} · NADP ${esc(st.nadp || '—')}</small></div>` : ''}</div>`;
 }
-function adMarker(ad, role, html, color) {
+function adMarker(P, ad, role, html, color) {
   const a = data.ap[ad];
   if (!a) return;
   L.circleMarker([a[0], a[1]], { radius: role === 'en route' ? 5 : 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 })
-    .bindPopup(html, { maxWidth: 320 }).bindTooltip(ad, { permanent: role !== 'en route', direction: 'right', className: 'ad-tip' }).addTo(layers.ads);
+    .bindPopup(html, { maxWidth: 320 }).bindTooltip(ad, { permanent: role !== 'en route', direction: 'right', className: 'ad-tip' }).addTo(P.layers.ads);
+}
+// Distance (NM) d'un point à la route échantillonnée.
+function distRoute(lat, lon, samples) {
+  const p = L.latLng(lat, lon);
+  let d = Infinity;
+  for (const s of samples) d = Math.min(d, p.distanceTo(s));
+  return d / 1852;
 }
 
 // --------------------------------------------------------------- FIR traversées
@@ -152,48 +159,66 @@ function firEntries(leg, times) {
   return out;
 }
 
-// --------------------------------------------------------------- rendu
-function draw() {
-  const L0 = legs();
-  if (!L0.length) return;
-  const leg = L0[Math.min(legIdx, L0.length - 1)];
-  const times = routeTimes(leg);
-  const total = times[times.length - 1];
-  const t0 = takeoff ?? leg.etot ?? leg.std;
-  for (const k of ['route', 'ads', 'firIn', 'plane']) layers[k].clearLayers();
-
+// --------------------------------------------------------------- rendu (une carte par leg : aller, retour)
+function drawStatic(P) {
+  const { leg, times, layers, map } = P;
+  for (const k of ['auth', 'route', 'ads', 'firIn']) layers[k].clearLayers();
+  const t0 = P.takeoff;
   const ll = leg.navPts.map((p) => [p.lat, p.lon]);
-  L.polyline(ll, { color: '#ffffff', weight: 3, dashArray: '6 5' }).addTo(layers.route);
+  L.polyline(ll, { color: '#ffffff', weight: 3, dashArray: leg.direct ? '2 8' : '6 5' }).addTo(layers.route);
   leg.navPts.forEach((p, i) => {
     if (/^[A-Z]{4}$/.test(p.id) && (i === 0 || i === ll.length - 1)) return;
     L.circleMarker([p.lat, p.lon], { radius: 3, color: '#fff', weight: 1, fillColor: '#fff', fillOpacity: 1 })
       .bindTooltip(`${p.id} · ≈ ${Z(t0 + times[i] * MIN)}`, { permanent: map.getZoom() >= 6, direction: 'right', className: 'wp-tip' }).addTo(layers.route);
   });
 
+  // Terrains autorisés A320 (Management Outstations) : météo seulement à moins de 100 NM de la route.
+  const total = times[times.length - 1];
+  const samples = [];
+  for (let m = 0; m <= total; m += 2) samples.push(L.latLng(...posAt(leg, times, m)));
+  const main = new Set([leg.dep, leg.dest, leg.altn, leg.era, ...(brief.enroute?.[leg.flight]?.rows || []).map((r) => r.ad)]);
+  P.near = [];
+  for (const o of brief.authorized || []) {
+    const a = data.ap[o.icao];
+    if (!a || main.has(o.icao)) continue;
+    const d = distRoute(a[0], a[1], samples);
+    const near = d <= NM100;
+    if (near) P.near.push(o.icao);
+    const popup = near ? adPopup(o.icao, `${o.dest} · ${Math.round(d)} NM de la route`, null)
+      : `<div class="adpop"><b>${esc(o.icao)}</b> ${esc(o.city || a[2])} <small>${esc(o.dest)}</small><div><small>${Math.round(d)} NM de la route : météo non chargée (plus de 100 NM)</small></div></div>`;
+    L.circleMarker([a[0], a[1]], { radius: near ? 4 : 3, color: near ? '#fff' : '#cfd8dc', weight: 1, fillColor: near ? '#9be7a1' : '#90a4ae', fillOpacity: near ? 1 : 0.7 })
+      .bindPopup(popup, { maxWidth: 320 }).bindTooltip(o.icao, { direction: 'right', className: 'ad-tip' }).addTo(layers.auth);
+  }
+
   // Terrains du dossier
   const W = brief.wxByLeg?.[leg.flight] || {};
-  adMarker(leg.dep, 'départ', adPopup(leg.dep, 'départ', W.dep), '#1fa84f');
-  adMarker(leg.dest, 'arrivée', adPopup(leg.dest, 'arrivée', W.dest), '#1fa84f');
-  if (W.altn) adMarker(W.altn.ad, 'ALTN', adPopup(W.altn.ad, 'ALTN', W.altn), '#f29900');
-  if (W.era) adMarker(W.era.ad, 'ERA', adPopup(W.era.ad, 'ERA', W.era), '#f29900');
-  for (const r of brief.enroute?.[leg.flight]?.rows || []) if (!r.role) adMarker(r.ad, 'en route', adPopup(r.ad, `en route · ≈ ${Z(r.pass)}`, null, r), '#28a8ff');
+  adMarker(P, leg.dep, 'départ', adPopup(leg.dep, 'départ', W.dep), '#1fa84f');
+  adMarker(P, leg.dest, 'arrivée', adPopup(leg.dest, 'arrivée', W.dest), '#1fa84f');
+  if (W.altn) adMarker(P, W.altn.ad, 'ALTN', adPopup(W.altn.ad, 'ALTN', W.altn), '#f29900');
+  if (W.era) adMarker(P, W.era.ad, 'ERA', adPopup(W.era.ad, 'ERA', W.era), '#f29900');
+  for (const r of brief.enroute?.[leg.flight]?.rows || []) if (!r.role) adMarker(P, r.ad, 'en route', adPopup(r.ad, `en route · ≈ ${Z(r.pass)}`, null, r), '#28a8ff');
 
   // Entrées de FIR
-  const logons = new Set(Object.values(brief.station || {}).map((s) => s?.cpdlc).filter((x) => /^[A-Z]{4}$/.test(x || '')));
-  const entries = firEntries(leg, times);
-  entries.slice(1).forEach((e) => {
+  const logons = new Set(Object.values(brief.stationAll || brief.station || {}).map((s) => s?.cpdlc).filter((x) => /^[A-Z]{4}$/.test(x || '')));
+  P.entries = firEntries(leg, times);
+  P.logons = logons;
+  P.entries.slice(1).forEach((e) => {
     if (!e.id) return;
     L.marker([e.lat, e.lon], { icon: L.divIcon({ className: 'fir-bubble', html: `<span>${esc(e.id)}<br>${Z(t0 + e.min * MIN)}</span>`, iconSize: null }) })
       .bindPopup(`<b>Entrée FIR ${esc(e.id)}</b> ${esc(e.name)}<br>≈ ${Z(t0 + e.min * MIN)}<br>${logons.has(e.id) ? `CPDLC : logon <b>${esc(e.id)}</b> (station info)` : 'CPDLC / fréquence : manuel de route (Bibliothèque)'}`).addTo(layers.firIn);
   });
+}
 
-  // Avion et ombre à l'heure choisie
-  const now = t0 + offset * MIN;
-  const [plat, plon] = posAt(leg, times, offset);
+function drawDynamic(P) {
+  const { leg, times, layers } = P;
+  const total = times[times.length - 1];
+  const t0 = P.takeoff;
+  layers.plane.clearLayers();
+  const now = t0 + P.offset * MIN;
+  const [plat, plon] = posAt(leg, times, P.offset);
   L.marker([plat, plon], { zIndexOffset: 2000, icon: L.divIcon({ className: 'plane', html: '✈', iconSize: [32, 32] }) }).addTo(layers.plane);
-  nightOverlay(now);
+  nightOverlay(P, now);
 
-  // Soleil
   const dep = data.ap[leg.dep], dest = data.ap[leg.dest];
   const cd = dep && crossings(dep[0], dep[1], t0), ca = dest && crossings(dest[0], dest[1], t0 + total * MIN);
   const events = [];
@@ -206,57 +231,90 @@ function draw() {
   }
   const [lat0, lon0] = posAt(leg, times, 0);
   const [lat1, lon1] = posAt(leg, times, total);
-  document.getElementById('ifInfo').innerHTML = `
+  P.el.querySelector('.if-info').innerHTML = `
     <table class="pt"><tbody>
       <tr><td class="lab"><b>Soleil ${esc(leg.dep)}</b></td><td>lever ${Z(cd?.rise)} · coucher ${Z(cd?.set)} · au décollage (${Z(t0)}) : ${phase(altitude(lat0, lon0, t0))}</td></tr>
       <tr><td class="lab"><b>Soleil ${esc(leg.dest)}</b></td><td>lever ${Z(ca?.rise)} · coucher ${Z(ca?.set)} · à l'arrivée (${Z(t0 + total * MIN)}) : ${phase(altitude(lat1, lon1, t0 + total * MIN))}</td></tr>
       <tr><td class="lab"><b>En vol</b></td><td>${events.length ? events.map(esc).join('<br>') : 'pas de changement jour / nuit pendant le vol'}</td></tr>
-      <tr><td class="lab"><b>FIR traversées</b></td><td>${entries.filter((e) => e.id).map((e) => `${esc(e.id)} ${esc(e.name)} ≈ ${Z(t0 + e.min * MIN)}${logons.has(e.id) ? ' · CPDLC ' + esc(e.id) : ''}`).join('<br>')}</td></tr>
+      <tr><td class="lab"><b>FIR traversées</b></td><td>${P.entries.filter((e) => e.id).map((e) => `${esc(e.id)} ${esc(e.name)} ≈ ${Z(t0 + e.min * MIN)}${P.logons.has(e.id) ? ' · CPDLC ' + esc(e.id) : ''}`).join('<br>')}</td></tr>
+      <tr><td class="lab"><b>Terrains A320</b></td><td>${P.near.length} à moins de 100 NM de la route (points verts, météo dans la bulle) : ${esc(P.near.join(', '))}</td></tr>
     </tbody></table>
-    <p class="note">Heures = décollage + temps du log de nav. Limites de FIR indicatives (VATSpy, CC BY-SA 4.0), pas pour la navigation. Piste probable = meilleur vent de face sur le dernier vent du TAF utile ou du METAR.</p>`;
-  document.getElementById('ifNow').textContent = `${Z(now)} · ${Math.round(offset)} min après le décollage`;
-  return { leg, total };
+    ${leg.direct ? '<p class="note">Dossier de ce vol non chargé : tracé direct départ → arrivée, durée d\'après les horaires.</p>' : ''}`;
+  P.el.querySelector('.if-now').textContent = `${Z(now)} · ${Math.round(P.offset)} min après le décollage`;
 }
 
-function fitLeg() {
-  const leg = legs()[legIdx];
-  if (leg) map.fitBounds(L.latLngBounds(leg.navPts.map((p) => [p.lat, p.lon])).pad(0.25));
+function buildPanel(leg, i, n) {
+  const el = document.createElement('div');
+  el.className = 'if-panel';
+  el.innerHTML = `<div class="legh">${n > 1 ? (i === 0 ? 'ALLER' : i === n - 1 ? 'RETOUR' : 'LEG ' + (i + 1)) + ' · ' : ''}${esc(leg.flight)} · ${esc(leg.dep)} → ${esc(leg.dest)}</div>
+    <div class="if-bar"><label>Décollage (Z) <input class="if-to" type="time"></label><input class="if-slider" type="range" min="0" step="1" value="0"><span class="if-now"></span></div>
+    <div class="if-map"></div><div class="if-info ppv"></div>`;
+  document.getElementById('ifPanels').appendChild(el);
+  const { map, layers } = initMap(el.querySelector('.if-map'));
+  const P = { el, map, layers, leg, times: routeTimes(leg), takeoff: leg.etot ?? leg.std, offset: 0 };
+  const total = P.times[P.times.length - 1];
+  const to = el.querySelector('.if-to'), sl = el.querySelector('.if-slider');
+  to.value = new Date(P.takeoff).toISOString().slice(11, 16);
+  sl.max = Math.ceil(total);
+  to.addEventListener('change', () => {
+    const [h, m] = to.value.split(':').map(Number);
+    const d = new Date(leg.etot ?? leg.std); d.setUTCHours(h, m, 0, 0); P.takeoff = d.getTime(); drawStatic(P); drawDynamic(P);
+  });
+  let raf = 0;
+  sl.addEventListener('input', () => { P.offset = +sl.value; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => drawDynamic(P)); });
+  map.on('zoomend', () => drawStatic(P));
+  drawStatic(P); drawDynamic(P);
+  setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(leg.navPts.map((p) => [p.lat, p.lon])).pad(0.25)); }, 50);
+  return P;
 }
 
+let shown = null;
 export async function openInflight(getBriefing) {
   const box = document.getElementById('inflight');
   brief = await getBriefing();
+  if (brief?.version === 4) await loadData();
   if (!brief || brief.version !== 4 || !legs().length) {
     document.getElementById('ifEmpty').hidden = false; document.getElementById('ifMain').hidden = true; return;
   }
   document.getElementById('ifEmpty').hidden = true; document.getElementById('ifMain').hidden = false;
-  await loadData();
-  if (!map) { initMap(); map.on('zoomend', () => draw()); }
-  const sel = document.getElementById('ifLeg');
-  sel.innerHTML = legs().map((l, i) => `<option value="${i}">${esc(l.flight)} · ${esc(l.dep)} → ${esc(l.dest)}</option>`).join('');
-  sel.value = String(Math.min(legIdx, legs().length - 1));
-  const setTakeoff = () => {
-    const leg = legs()[legIdx];
-    const t = leg.etot ?? leg.std;
-    takeoff = t; offset = 0;
-    document.getElementById('ifTakeoff').value = new Date(t).toISOString().slice(11, 16);
-  };
-  if (takeoff == null) setTakeoff();
-  const r = draw();
-  const slider = document.getElementById('ifSlider');
-  slider.max = Math.ceil(r.total); slider.value = offset;
+  const key = brief.createdAt + Object.keys(liveWx).length;
+  if (shown !== key) {
+    for (const P of panels) P.map.remove();
+    document.getElementById('ifPanels').innerHTML = '';
+    const L0 = legs();
+    panels = L0.map((l, i) => buildPanel(l, i, L0.length));
+    shown = key;
+  } else panels.forEach((P) => setTimeout(() => P.map.invalidateSize(), 50));
   if (!box.dataset.bound) {
     box.dataset.bound = '1';
-    sel.addEventListener('change', () => { legIdx = +sel.value; setTakeoff(); const x = draw(); slider.max = Math.ceil(x.total); slider.value = 0; fitLeg(); });
-    document.getElementById('ifTakeoff').addEventListener('change', (e) => {
-      const leg = legs()[legIdx]; const [h, m] = e.target.value.split(':').map(Number);
-      const d = new Date(leg.etot ?? leg.std); d.setUTCHours(h, m, 0, 0); takeoff = d.getTime(); draw();
-    });
-    let raf = 0;
-    slider.addEventListener('input', () => { offset = +slider.value; cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); });
     document.getElementById('ifOffline').addEventListener('click', downloadTiles);
+    document.getElementById('ifWx').addEventListener('click', () => fetchLiveWx(getBriefing));
   }
-  setTimeout(() => { map.invalidateSize(); fitLeg(); }, 50);
+}
+
+// Météo en ligne (aviationweather.gov) pour les terrains à moins de 100 NM des routes ; sans réseau, on garde celle du dossier.
+async function fetchLiveWx(getBriefing) {
+  const state = document.getElementById('ifWxState');
+  const ids = [...new Set(panels.flatMap((P) => [P.leg.dep, P.leg.dest, P.leg.altn, ...P.near]).filter(Boolean))];
+  if (!navigator.onLine) { state.textContent = 'Pas de réseau : météo du dossier.'; return; }
+  state.textContent = `Météo en ligne pour ${ids.length} terrains…`;
+  try {
+    const get = async (kind) => {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 12000);
+      const r = await fetch(`https://aviationweather.gov/api/data/${kind}?ids=${ids.join(',')}&format=raw`, { signal: ctl.signal });
+      clearTimeout(t);
+      if (!r.ok) throw new Error(`${kind} ${r.status}`);
+      return r.text();
+    };
+    const [m, t] = await Promise.all([get('metar'), get('taf')]);
+    for (const line of m.split('\n').map((x) => x.trim()).filter(Boolean)) { const id = /^(?:METAR |SPECI )?([A-Z]{4}) /.exec(line)?.[1]; if (id) (liveWx[id] ||= {}).metar = line; }
+    for (const blk of t.split(/\n(?=TAF )/).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean)) { const id = /^TAF (?:AMD |COR )?([A-Z]{4}) /.exec(blk)?.[1]; if (id) (liveWx[id] ||= {}).taf = blk; }
+    state.textContent = `Météo en ligne : ${Object.keys(liveWx).length} terrains, ${new Date().toISOString().slice(11, 16)}Z.`;
+    shown = null;
+    await openInflight(getBriefing);
+  } catch (err) {
+    state.textContent = `Météo en ligne indisponible (${err.message}) : météo du dossier.`;
+  }
 }
 
 // Met toutes les tuiles en cache pour le hors ligne (≈ 14 Mo).

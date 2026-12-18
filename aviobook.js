@@ -1,12 +1,12 @@
 // Lecture d'un dossier de vol AvioBook (export PDF Transavia, un leg par dossier).
-// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.9.28:15 », pages Overview,
+// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.9.38:15 », pages Overview,
 // Messages, OFP Lido, Weather et Notams classés par rôle de terrain.
 
 const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
 export const isAvioBook = (text) => /\bTO\d{3,4}[A-Z]?\s+>>\s+[A-Z]{4}\s+>>\s+[A-Z]{4}\s+>>/.test(text);
 
-// « Dec 17, 20.9.28:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
+// « Dec 17, 20.9.38:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
 export function parseDate(s) {
   const m = /\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})(?: (\d{2}):(\d{2}))?/.exec(s || '');
   if (!m) return null;
@@ -143,9 +143,17 @@ export function parseLido(t) {
   if (i < 0) return {};
   const z = t.slice(i, i + 6000);
   const num = (re) => { const m = re.exec(z); return m ? +m[1] : null; };
-  const mftr = /MFT\/R ([A-Z]{4})\/(\w+) ([A-Z0-9]+)[\s\S]*?([A-Z]{4})\/(\w+)\s*\n/.exec(z);
-  const route = (/MFT\/R [A-Z]{4}\/\w+ ([\s\S]*?)[A-Z]{4}\/\w+\s*\n/.exec(z) || [])[1]?.replace(/\s+/g, ' ').trim().split(' ') || [];
+  // Route MFT/R : jusqu'à la première ligne vide ; destination = dernier « XXXX » ou « XXXX/RWY ».
+  const blk = (/MFT\/R\s+([\s\S]*?)\n(?:\s*\n|-{5,}|[A-Z ]+:)/.exec(z) || [])[1] || "";
+  const toks = blk.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  let di = toks.length - 1;
+  while (di > 0 && !/^[A-Z]{4}(\/\w+)?$/.test(toks[di])) di--;
+  const d0 = (toks[0] || '').split('/'), d1 = (toks[di] || '').split('/');
+  const mftr = toks.length > 2 ? [null, d0[0], d0[1] || null, toks[1], d1[0], d1[1] || null] : null;
+  const route = toks.slice(1, di);
   const last = route.filter((x) => x !== 'DCT').slice(-1)[0];
+  // Repli : STAR dans le plan de vol ATC (« ... ARDOL9W -LFPO0210 »).
+  const fplStar = d1[0] ? (new RegExp(`\\b([A-Z]{2,5}\\d[A-Z])\\s*-?\\s*${d1[0]}\\d{4}`).exec(t) || [])[1] : null;
   return {
     fuel: {
       trip: num(/^TRIP (\d+) /m), tripTime: (/^TRIP \d+ (\d{4})/m.exec(z) || [])[1] || null,
@@ -160,7 +168,7 @@ export function parseLido(t) {
     isa: (/AVG ISA ?:? ?([PM]\d+)/.exec(z) || [])[1] || null,
     depElev: num(/FROM: [A-Z]{4} ELEV \+?(-?\d+)/), destElev: num(/TO: [A-Z]{4} ELEV \+?(-?\d+)/),
     depRwy: mftr?.[2] || null, sid: mftr && /\d[A-Z]$/.test(mftr[3]) ? mftr[3] : null,
-    arrRwy: mftr?.[5] || null, star: last && /\d[A-Z]$/.test(last) ? last : null,
+    arrRwy: mftr?.[5] || null, star: last && /^[A-Z]{2,5}\d[A-Z]$/.test(last) ? last : fplStar || null,
   };
 }
 
@@ -201,8 +209,14 @@ export function parseDossier(pages, fileName) {
   const o = parseOverview(raw);
   const names = {};
   for (const m of raw.matchAll(/\b([A-Z]{4}) - ([A-Z]{3}) - ([^\n]+)/g)) names[m[1]] ||= { iata: m[2], name: m[3].replace(/\s+/g, ' ').trim() };
+  const lido = parseLido(raw);
+  if (!lido.star && o.route) {
+    const rt = o.route.split(' ').filter((x) => x !== 'DCT' && !/^[A-Z]{4}(\/\w+)?$/.test(x) || x === o.dest);
+    const st = rt.filter((x) => /^[A-Z]{2,5}\d[A-Z]$/.test(x)).slice(-1)[0];
+    if (st && rt.indexOf(st) >= rt.length - 3) lido.star = st;
+  }
   return {
-    ...o, ...parseLido(raw), fileName,
+    ...o, ...lido, fileName,
     eldt: parseDate(/^ELDT ([^\n]+)/m.exec(raw)?.[1]),
     crew: parseCrew(raw), ssr: parseSsr(raw), optiClimb: parseOptiClimb(raw),
     messages: parseMessages(t), wx: parseWeather(t), notams: parseNotams(t), names,

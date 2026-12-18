@@ -1,8 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.9.2';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.9.2';
-import { abeam } from './airports.js?v=0.9.2';
+import * as AB from './aviobook.js?v=0.9.3';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.9.3';
+import { abeam } from './airports.js?v=0.9.3';
+import { rwyPlan } from './rwy.js?v=0.9.3';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -143,6 +144,63 @@ const notamWhen = (n) => {
   return `${fmtDM(n.from)} → ${fmtDM(n.to)}`;
 };
 
+
+// ---------------------------------------------------------------- NOTAM en une ligne
+// Résumé court : ce qui change pour l'équipage (piste, taxiways, minima, procédures, moyens radio…).
+const dd = (ts) => (ts == null ? null : new Date(ts).toISOString().replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d):(\d\d).*/, '$2/$1'));
+function list(seg, max = 5) {
+  const ids = uniq((seg.match(/\b[A-Z]{1,3}\d{0,3}(?:-[A-Z]{1,2}\d{1,3})?\b/g) || []).filter((x) => !/^(RWY|TWYS?|TXL|FT|M|AMSL|AND|BTN|FM|TO|CLSD|CLOSED|DUE|WIP|ON|OF|THE|FOR|IN|AT|SEE|ACFT|STAND|STANDS|NR|EXC|BY|ALL|DAY|ARE|IS|BE|U|S|WITH|AS|AD|AIP|SUP|PART|REF|N|E|W|SFC|AGL|AMSL|LGT|LIGHTS?|OPS|OR|NOT|AVBL)$/.test(x)));
+  return ids.length > max ? ids.slice(0, max).join(', ') + '…' : ids.join(', ');
+}
+const sidC0 = (b) => /\bALL SIDS? FROM \w{4} TO \w{3,5} ARE CLOSED/.test(b);
+export function notamLine(n) {
+  const b = n.body.replace(/\s+/g, ' ').replace(/\*{2,}\s*(END OF )?LIDO REMARK\s*\*{2,}|\*{3,}/g, ' ');
+  const rwys = uniq([...b.matchAll(/\bRWY ?(\d{2}[LRC]?(?:\/\d{2}[LRC]?)?)/g)].map((m) => m[1]));
+  const parts = [];
+  const closed = /\b(CLSD|CLOSED|CLOSURES?)\b/.test(b);
+  const rwyC = uniq(n.body.split('\n').flatMap((ln) => [...ln.matchAll(/\bRWY ?(\d{2}[LRC]?\/\d{2}[LRC]?)(?: AND (?:RWY )?(\d{2}[LRC]?\/\d{2}[LRC]?))? (?:CLSD|CLOSED)\b|\bCLOSURES?\s*:?\s*-?\s*RWY ?(\d{2}[LRC]?\/\d{2}[LRC]?)/g)].flatMap((m) => [m[1], m[2], m[3]].filter(Boolean))).concat([...n.body.matchAll(/\bCLOSURES?\s*:?\s*\n\s*-?\s*RWY ?(\d{2}[LRC]?\/\d{2}[LRC]?)\s*\n/g)].map((m) => m[1])));
+  if (!sidC0(b) && rwyC.length && !/DUE TO THE CLOSURE OF RWY/.test(b)) parts.push(`**RWY ${rwyC.join(', ')} fermée**`);
+  const twy = /\b(TWYS?|TXL|TAXILANE)\b([^.]{0,160})/.exec(b);
+  const twyL = twy && list(twy[2]);
+  if (closed && twyL) parts.push(`TWY ${twyL} fermé(s)`);
+  const st = /\b(ACFT )?STANDS? ([^.]{0,80})/.exec(b);
+  const stL = st && list(st[2], 4);
+  if (closed && stL && /\d/.test(stL)) parts.push(`postes ${stL} fermés`);
+  if (/\b(OCA|OCH|MINIMA?|MNM)\b[^.]*\bNOT APPLICABLE\b/.test(b)) parts.push(`**minima ${/LOC/.test(b) ? 'LOC' : /LNAV|RNP/.test(b) ? 'RNP LNAV' : ''} RWY ${rwys.join(', ')} non applicables**`);
+  const rvr = [...b.matchAll(/\b(ILS CAT ?1|LOC|LPV)\s*:\s*RVR (\d{3,4})/g)].map((m) => `${m[1].replace(/ ?CAT ?1/, ' CAT I')} ${m[2]} m`);
+  if (/\bRVR\b[^.]*\bMODIFIED\b/.test(b) || rvr.length) parts.push(`**RVR modifiées RWY ${rwys.join(', ')}**${rvr.length ? ' (' + rvr.slice(0, 3).join(', ') + ')' : ''}`);
+  const rvrU = /\bRVR\b([^.]{0,40}?)\b(NOT AVBL|U\/S)\b/.exec(b);
+  if (rvrU) parts.push(`**RVR ${(rwys.join(', ') || rvrU[1].trim().toLowerCase().replace(/\bthr\b/, 'seuil').replace(/median/, 'milieu').replace(/\band\b/, 'et')).trim()} indisponible**`);
+  const tApch = /TEMPO APCH PROC ON RWY ?(\d{2}[LRC]?)(?: AND DEP PROC ON RWY ?(\d{2}[LRC]?))?/.exec(b);
+  if (tApch) parts.push(`**approches TEMPO RWY ${tApch[1]}${tApch[2] ? ', départs RWY ' + tApch[2] : ''}**`);
+  const minMod = /MINIMA[^.]{0,40}\bMODIFIED\b/.test(b) && uniq([...b.matchAll(/\b(RNP|ILS|LOC|VOR) RWY ?(\d{2}[LRC]?)/g)].map((m) => m[2]));
+  if (minMod && minMod.length) parts.push(`**minima ${/LNAV-VNAV/.test(b) ? 'RNP LNAV-VNAV' : /LNAV/.test(b) ? 'RNP LNAV' : ''} modifiés RWY ${minMod.join(', ')}**`);
+  const sidC = /\bALL SIDS? FROM (\w{4}) TO (\w{3,5}) ARE CLOSED/.exec(b);
+  if (sidC) parts.push(`SID vers ${sidC[2]} fermés (planification)`);
+  if (!tApch && /\b(ARRIVAL PROCEDURES|APCH|IAC|SID|STAR|DEP(ARTURE)? PROC\w*)\b[^.]*\bSUSPENDED\b/.test(b)) parts.push(`**${/ARRIVAL|APCH|IAC/.test(b) ? 'approches suspendues' : 'départs suspendus'}${/QFU (\d{2})/.test(b) ? ' QFU ' + /QFU (\d{2})/.exec(b)[1] : rwys.length ? ' RWY ' + rwys.join(', ') : ''}**`);
+  if (/\bTEMPO (APCH|SIDS?|CHARTS?)\b|\bCHECK TEMPO CHARTS\b/.test(b)) parts.push('cartes TEMPO à utiliser');
+  const nav = /\b(ILS|LOC|GP|VOR\/DME|VOR|DME|NDB)\b ?'?([A-Z]{2,3})?'?([^.]{0,60})\b(U\/S|OUT OF SERVICE|UNSERVICEABLE|NOT AVBL)\b/.exec(b);
+  if (nav && !/RVR/.test(nav[0])) {
+    const q = /'([A-Z]{2,3})'/.exec(b);
+    const id = q ? q[1] : nav[2] && !/^(REM|AND|THE|FOR|ARE|IS)$/.test(nav[2]) ? nav[2] : (/\b([A-Z]{3})\b(?= ?\(| ?\d{3}\.\d)/.exec(nav[3]) || [])[1] || (/\b(?!REM|AND|THE|FOR)([A-Z]{3})\b/.exec(nav[3]) || [])[1] || '';
+    const ind = /STATUS INDICATOR|REMOTE STATUS|MONITOR/.test(nav[0]);
+    parts.push(ind ? `${nav[1]} ${id} : indicateur de statut HS` : `**${nav[1]}${id ? ' ' + id : ''} HS**`);
+  }
+  const lights = /APPROACH LIGHTS? LENGTH REDUCED TO (\d+)/.exec(b);
+  if (lights) parts.push(`feux d'approche RWY ${rwys.join(', ')} réduits à ${lights[1]} m`);
+  if (/\bTAKE-?OFF\b[^.]*\bRVR BELOW (\d+)/.test(b)) parts.push(`**décollage interdit RVR < ${/RVR BELOW (\d+)/.exec(b)[1]} m**`);
+  if (/OPTI ?CLIMB/.test(b)) parts.push('**OptiClimb à annoncer au premier contact**');
+  const obst = /\b(CRANE|OBST\w*|MASTS?|OIL RIG)\b.{0,200}?\(?(\d{3,4}) ?FT\)?/.exec(b);
+  if (!parts.length && obst) parts.push(`${/CRANE/.test(b) ? 'grue' : 'obstacle'} ${obst[2]} ft${/AMSL/.test(obst[0]) ? ' AMSL' : ''}${/\/([A-Z]{4,})\b/.test(b) && !/LMML|LFPO/.test(/\/([A-Z]{4,})\b/.exec(b)[1]) ? ' (' + /\/([A-Z]{4,})\b/.exec(b)[1].toLowerCase() + ')' : ''}`);
+  if (/\bLVP\b/.test(b) && !parts.length) parts.push('**LVP**');
+  if (/\b(STRIKE|INDUSTRIAL ACTION)\b/.test(b)) parts.push('**grève**');
+  if (/\b(GPS|GNSS)\b[^.]*\b(JAMMING|INTERFERENCE|UNRELIABLE|SPOOFING)\b/.test(b)) parts.push('**brouillage GNSS**');
+  if (/AOI (ARR|DEP) COM FAIL/.test(b)) parts.push(`panne radio ${/ARR/.test(b) ? 'arrivée' : 'départ'} : procédure AOI spécifique`);
+  let txt = parts.length ? parts.join(' · ') : frNotam(n.body, 90);
+  const when = daily(b) ? ' ' + daily(b) : n.to && n.to - (n.from || 0) < 3 * 864e5 ? ` jusqu'au ${dd(n.to)} ${new Date(n.to).toISOString().slice(11, 16)}Z` : '';
+  return { txt: txt + when, key: parts.some((p) => !/^(grue|obstacle)/.test(p)) };
+}
+
 // ---------------------------------------------------------------- météo en clair
 const WX_FR = { RA: 'pluie', DZ: 'bruine', SN: 'neige', TS: 'orages', FG: 'brouillard', BR: 'brume', GR: 'grêle', FZ: 'verglaçante' };
 function wxPlain(tokens) {
@@ -187,12 +245,33 @@ const tafTime = (m) => `${pad2(Math.floor(m / 1440))}${pad2(Math.floor((m % 1440
 function groupsText(groups) {
   return groups.map((g) => (g.kind === 'BASE' ? '' : `${g.kind} ${tafTime(g.from)}/${tafTime(g.to)} `) + g.wx.join(' ')).join(' · ');
 }
+// TAF complet découpé en groupes ; hit = groupe actif dans la fenêtre [t0, t1] (minutes du mois).
+function tafSegments(taf, t0, t1) {
+  if (!taf) return null;
+  const tok = taf.split(' ');
+  const segs = [];
+  let cur = { t: [], from: null, to: null, base: true };
+  const toMin = (dd, hh) => +dd * 1440 + +hh * 60;
+  for (let i = 0; i < tok.length; i++) {
+    const x = tok[i];
+    const start = /^(PROB\d\d|TEMPO|BECMG|FM\d{6})$/.test(x) && !(x === 'TEMPO' && /^PROB\d\d$/.test(tok[i - 1] || ''));
+    if (start) { segs.push(cur); cur = { t: [], from: null, to: null, base: false }; }
+    let m;
+    if ((m = /^FM(\d{2})(\d{2})(\d{2})$/.exec(x))) { cur.from = toMin(m[1], m[2]) + +m[3]; cur.to = 1e9; cur.fm = true; }
+    else if ((m = /^(\d{2})(\d{2})\/(\d{2})(\d{2})$/.exec(x)) && cur.from == null) { cur.from = toMin(m[1], m[2]); cur.to = toMin(m[3], m[4]); if (cur.to < cur.from) cur.to += 31 * 1440; }
+    cur.t.push(x);
+  }
+  segs.push(cur);
+  const fmBefore = segs.some((g) => g.fm && g.from <= t0);
+  return segs.filter((g) => g.t.length).map((g) => ({ t: g.t.join(' '), hit: g.base ? !fmBefore : g.from != null && g.from < t1 && g.to > t0 && !(g.fm && segs.some((h) => h.fm && h.from > g.from && h.from <= t0)) }));
+}
+
 function wxLine(w, role, a, b, leg, extra = {}) {
   const groups = w?.taf ? tafWindow(w.taf, monthMin(a), monthMin(b)) : [];
   const hz = hazardsOf(groups.flatMap((g) => g.wx));
   return {
     role, from: a, to: b, metar: w?.metar?.replace(/^[A-Z]{4} /, '') || null, taf: w?.taf?.replace(/^TAF [A-Z]{4} /, '') || null,
-    tafWin: groupsText(groups) || null, groups, hz, plain: wxPlain(groups.flatMap((g) => g.wx)), short: wxShort(groups), ...metarParts(w?.metar), ...extra,
+    tafWin: groupsText(groups) || null, tafSeg: tafSegments(w?.taf?.replace(/^TAF [A-Z]{4} /, ''), monthMin(a), monthMin(b)), groups, hz, plain: wxPlain(groups.flatMap((g) => g.wx)), short: wxShort(groups), ...metarParts(w?.metar), ...extra,
   };
 }
 
@@ -216,6 +295,7 @@ const activeAt = (n, t0, t1) => (n.from == null || n.from <= t1) && (n.to == nul
 const daily = (body) => (/\b([01]\d|2[0-3])([0-5]\d)-([01]\d|2[0-4])([0-5]\d)\b/.exec(body) || [])[0]?.replace(/(\d\d)(\d\d)-(\d\d)(\d\d)/, '$1:$2-$3:$4Z') || null;
 const isTaxi = (b) => /\b(TWY|TXL|TAXILANE|STANDS?|HLDG BAYS?)\b[\s\S]{0,200}\b(CLSD|CLOSED|CLOSURES?)\b|\b(CLSD|CLOSED|CLOSURES?)\b[\s\S]{0,200}\b(TWY|TXL|TAXILANE|STANDS?)\b/.test(b);
 
+const nl = (n, max) => (n.line?.key ? n.line.txt.replace(/\*\*/g, '') : frNotam(n.body, max));
 function buildTem(legs, wxByLeg, notams) {
   const tem = [];
   const add = (level, title, why, parade) => tem.push({ level, title, why, parade });
@@ -243,7 +323,7 @@ function buildTem(legs, wxByLeg, notams) {
     // Roulage au départ
     const taxi = (ad, t) => (notams[ad]?.list || []).filter((n) => isTaxi(n.body) && activeAt(n, t - H, t + H)).sort((a, b) => a.company - b.company);
     const tdep = taxi(leg.dep, etot);
-    if (tdep.length) add('modéré', `Roulage ${city(leg.dep)} : fermetures`, tdep.slice(0, 3).map((n) => `NOTAM ${n.id} : ${frNotam(n.body, 150)}`).join(' · '),
+    if (tdep.length) add('modéré', `Roulage ${city(leg.dep)} : fermetures`, tdep.slice(0, 3).map((n) => `NOTAM ${n.id} : ${nl(n, 150)}`).join(' · '),
       `Préparer le roulage vers RWY ${leg.depRwy || '?'} avec la carte du jour ; demander le guidage au contrôle sol.`);
     // Approche destination
     if (dest) {
@@ -254,13 +334,13 @@ function buildTem(legs, wxByLeg, notams) {
       const lvl = hz.has('ts') || hz.has('fg') || hz.has('vis') ? 'élevé' : (becmg || proc.length || hz.size) ? 'modéré' : 'faible';
       const why = [`arrivée ${fmtZ(eta)}${becmg ? ` dans le BECMG ${tafTime(becmg.from)}/${tafTime(becmg.to)} qui fait passer le vent de ${baseWind || '?'} à ${becmg.wx.find((x) => /KT$/.test(x))}` : ''}`];
       why.push(`TAF ${dest.tafWin || 'non trouvé'}`);
-      if (proc.length) why.push(proc.slice(0, 2).map((n) => `${frNotam(n.body, 100)} (${n.id})`).join(' ; '));
+      if (proc.length) why.push(proc.slice(0, 2).map((n) => `${nl(n, 100)} (${n.id})`).join(' ; '));
       add(lvl, `Approche ${city(leg.dest)}${becmg ? ', vent qui tourne' : ''}`, why.join('. ') + '.',
         `Prévoir la RWY ${leg.arrRwy || '?'}${leg.star ? ' via ' + leg.star : ''} et revérifier le vent à l'approche. Minima : IAC du jour.`);
     }
     // Roulage à l'arrivée
     const tarr = taxi(leg.dest, eta);
-    if (tarr.length) add('faible', `Roulage à ${city(leg.dest)} à l'arrivée`, tarr.slice(0, 3).map((n) => `${n.id}${n.daily ? ' ' + n.daily : ''} : ${frNotam(n.body, 90)}`).join(' · ') + `. Arrivée ${fmtZ(eta)}, pendant les fermetures.`,
+    if (tarr.length) add('faible', `Roulage à ${city(leg.dest)} à l'arrivée`, tarr.slice(0, 3).map((n) => `${n.id}${n.daily ? ' ' + n.daily : ''} : ${nl(n, 90)}`).join(' · ') + `. Arrivée ${fmtZ(eta)}, pendant les fermetures.`,
       'Demander poste et roulage au contrôle à l\'arrivée ; prévoir un roulage alternatif.');
     // Dégagements
     if (altn || era) {
@@ -271,7 +351,7 @@ function buildTem(legs, wxByLeg, notams) {
     }
     // OptiClimb à annoncer
     const opti = (notams[leg.dep]?.list || []).find((n) => /OPTI ?CLIMB/.test(n.body) && !n.company);
-    if (opti && leg.optiClimb?.length) add('faible', `OptiClimb et contrôle ${city(leg.dep)}`, `NOTAM ${opti.id} : ${frNotam(opti.body, 150)}`,
+    if (opti && leg.optiClimb?.length) add('faible', `OptiClimb et contrôle ${city(leg.dep)}`, `NOTAM ${opti.id} : ${nl(opti, 150)}`,
       'Annoncer l\'OptiClimb au premier contact ; vérifier vitesses et niveau dans le FMS avant le décollage.');
     if (leg.mel?.some((m) => m.ops)) add('modéré', 'MEL avec procédure opérationnelle', leg.mel.filter((m) => m.ops).map((m) => `${m.ref} ${m.label}`).join(' ; '), 'Relire et briefer le (O) de la MEL.');
     if (leg.turnMin != null && leg.turnMin <= 50) add('modéré', `Escale de ${leg.turnMin} min à ${city(leg.dest)}`, `Avant le ${leg.next?.flight}${leg.turnEtaMin != null && leg.turnEtaMin < leg.turnMin ? ` (${leg.turnEtaMin} min avec l'ETA)` : ''}.`, 'Préparer le retour en croisière ; garder les cross-checks pendant l\'escale.');
@@ -280,7 +360,7 @@ function buildTem(legs, wxByLeg, notams) {
   });
   for (const [k, v] of Object.entries(notams)) if (v.role === 'FIR' || v.role === 'En route') {
     const hot = v.list.filter((n) => n.tags.some((t) => ['gnss', 'strike'].includes(t.key)));
-    if (hot.length) add('modéré', `${k} : ${uniq(hot.flatMap((n) => n.tags.filter((t) => ['gnss', 'strike'].includes(t.key)).map((t) => t.label.toLowerCase()))).join(', ')}`, hot.slice(0, 2).map((n) => `${n.id} : ${frNotam(n.body, 120)}`).join(' · '), 'Briefer la conduite à tenir (contrôle croisé de la navigation, procédures non GNSS).');
+    if (hot.length) add('modéré', `${k} : ${uniq(hot.flatMap((n) => n.tags.filter((t) => ['gnss', 'strike'].includes(t.key)).map((t) => t.label.toLowerCase()))).join(', ')}`, hot.slice(0, 2).map((n) => `${n.id} : ${nl(n, 120)}`).join(' · '), 'Briefer la conduite à tenir (contrôle croisé de la navigation, procédures non GNSS).');
   }
   return tem.sort((a, b) => LVL[a.level] - LVL[b.level]);
 }
@@ -299,7 +379,9 @@ function fuelChoice(leg, W) {
   const dest = W?.dest;
   if (dest && (dest.hz.has('ts') || dest.hz.has('fg') || dest.hz.has('vis'))) lines.push(`Destination dégradée (${[...dest.hz.values()].join(', ').toLowerCase()}) : voir la matrice Manex A 08-01-07 pour l'attente à ajouter.`);
   else if (!lowTok.length) lines.push('Aucune ligne de la matrice ne s\'applique : pas de LVP ni de dégivrage au départ, pas de CB/TS à destination. À revoir sur l\'OFP final et la météo du jour.');
-  return { mini, proposed: mini + add, add, lines };
+  const reason = [lowTok.length ? `LVP possibles au départ (TAF ${uniq(lowTok).join(' ')} vers l'ETOT) : Manex A 08-01-07 ligne 1, retard au départ dû aux LVP, +300 kg` : 'Carburant OFP suffisant : aucune ligne de la matrice Manex A 08-01-07 ne s\'applique (pas de LVP ni de dégivrage au départ, pas de CB/TS à destination)',
+    dest && (dest.hz.has('ts') || dest.hz.has('fg') || dest.hz.has('vis')) ? `destination dégradée (${[...dest.hz.values()].join(', ').toLowerCase()}) : attente à ajouter selon la matrice` : null].filter(Boolean).join(' ; ') + '.';
+  return { mini, proposed: mini + add, add, lines, reason, block: f.block ?? null, taxi: f.taxi ?? null };
 }
 
 // ---------------------------------------------------------------- terrains en route
@@ -385,7 +467,7 @@ export function buildPreparation(dossiers, opts = {}) {
     if (/STATION INFO/.test(n.body) || !activeAt(n, t0, t1)) continue;
     let role = n.role;
     for (const l of all) { if (n.ad === l.dep) role = best(role, 'Départ'); if (n.ad === l.dest) role = best(role, 'Arrivée'); if (n.ad === l.altn) role = best(role, 'Dégagement'); }
-    const item = { ad: n.ad, id: n.id, tags: tagNotam(n.body), company: n.company, fr: frNotam(n.body), when: notamWhen(n), from: n.from, to: n.to, body: n.body.slice(0, 1500), daily: daily(n.body) };
+    const item = { ad: n.ad, id: n.id, tags: tagNotam(n.body), company: n.company, fr: frNotam(n.body), line: notamLine(n), when: notamWhen(n), from: n.from, to: n.to, body: n.body.slice(0, 1500), daily: daily(n.body) };
     if (n.company) (company[n.ad] ||= []).push(item);
     const key = n.role === 'FIR' ? `FIR ${n.ad}` : n.ad;
     const e = (notams[key] ||= { role, list: [] });
@@ -409,6 +491,10 @@ export function buildPreparation(dossiers, opts = {}) {
   const notices = Object.fromEntries(ads.map((ad) => [ad, uniq(legs.flatMap((l) => l.messages)).filter((m) => cityWords(ad).some((w) => m.title.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(w)))]));
 
   const enr = Object.fromEntries(legs.map((l) => [l.flight, enroute(l)]));
+  const linesOf = (ad) => (notams[ad]?.list || []).map((n) => n.line.txt);
+  const plan = (ad, ofpRwy, wxText, cat) => rwyPlan(ad, { ofpRwy, wxText, cat, lines: linesOf(ad), ap: opts.ap });
+  for (const v of Object.values(wxByLeg)) for (const x of Object.values(v)) if (x) x.plan = plan(x.ad, x.rwy, x.tafWin || x.metar, x.cat || []);
+  for (const e of Object.values(enr)) for (const r of e.rows) r.plan = plan(r.ad, null, r.tafWin, r.cat);
   const first = all[0], last = all[all.length - 1];
   const commute = opts.commuteMin ?? 40;
   const showUp = first.std ? first.std - 75 * MIN : null;
@@ -425,6 +511,9 @@ export function buildPreparation(dossiers, opts = {}) {
     legs: all.map(({ wx, notams: _n, names, station: _s, outstations: _o, messages, nav, ...l }) => ({ ...l, tropo: nav?.tropo ?? null, tocTemp: nav?.tocTemp ?? null, navPts: nav?.pts || [], tte: nav?.tte || {} })),
     wxByLeg: Object.fromEntries(Object.entries(wxByLeg).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([r, x]) => [r, x && { ...x, hz: [...x.hz.values()], groups: undefined }]))])),
     notams: notamsSorted, company, tem, fuel, station, outstations, notices, enroute: enr, report: legs[0].report,
+    authorized: Object.entries(legs[0].outstations || {}).filter(([, o]) => /A320|Dégagement/.test(o.dest || '')).map(([icao, o]) => ({ icao, city: o.city, dest: o.dest })),
+    wxAll: Object.fromEntries(Object.entries(tafs).map(([ad, w]) => [ad, { metar: w.metar, taf: w.taf, name: w.name }])),
+    stationAll: Object.fromEntries(Object.keys(legs[0].station || {}).map((ad) => [ad, stationCard(legs[0].station, ad)])),
     tzLine: uniq(tzLine).join(' · '),
     commute, commuteLabel: opts.commuteLabel || 'trajet',
     showUp, leaveHome: showUp ? showUp - commute * MIN : null,

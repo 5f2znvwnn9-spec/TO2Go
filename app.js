@@ -1,14 +1,14 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.2';
-import * as db from './db.js?v=0.9.2';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.2';
-import { isAvioBook } from './aviobook.js?v=0.9.2';
-import { buildPreparation } from './prep.js?v=0.9.2';
-import { renderPrep } from './render.js?v=0.9.2';
-import { openInflight } from './inflight.js?v=0.9.2';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.3';
+import * as db from './db.js?v=0.9.3';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.3';
+import { isAvioBook } from './aviobook.js?v=0.9.3';
+import { buildPreparation } from './prep.js?v=0.9.3';
+import { renderPrep } from './render.js?v=0.9.3';
+import { openInflight } from './inflight.js?v=0.9.3';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.2';
+export const APP_VERSION = '0.9.3';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -129,8 +129,9 @@ async function analyse() {
   await new Promise((r) => setTimeout(r, 30));
   try {
     const dossiers = loaded;
+    const ap = await fetch('data/ap.json').then((r) => r.json()).catch(() => null);
     const b = dossiers.every((d) => isAvioBook(d.pages.join('\n')))
-      ? buildPreparation(dossiers, commuteOpts())
+      ? buildPreparation(dossiers, { ...commuteOpts(), ap })
       : buildBriefing(dossiers.flatMap((d) => d.pages), dossiers.map((f) => f.fileName).join(' + '));
     if (!b) throw new Error('Aucun vol reconnu dans ce dossier.');
     renderBriefing(b);
