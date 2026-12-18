@@ -1,15 +1,15 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.6';
-import * as db from './db.js?v=0.9.6';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.6';
-import { isAvioBook } from './aviobook.js?v=0.9.6';
-import { buildPreparation } from './prep.js?v=0.9.6';
-import { renderPrep } from './render.js?v=0.9.6';
-import { openInflight } from './inflight.js?v=0.9.6';
-import * as drive from './drive.js?v=0.9.6';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.8';
+import * as db from './db.js?v=0.9.8';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.8';
+import { isAvioBook } from './aviobook.js?v=0.9.8';
+import { buildPreparation } from './prep.js?v=0.9.8';
+import { renderPrep } from './render.js?v=0.9.8';
+import { openInflight } from './inflight.js?v=0.9.8';
+import * as drive from './drive.js?v=0.9.8';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.6';
+export const APP_VERSION = '0.9.8';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -66,7 +66,7 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   const f = $('#mrcFrame');
   if (b.dataset.tab === 'mrc' && !f.src) f.src = 'mrc/index.html?v=' + APP_VERSION;
   if (b.dataset.tab === 'mrc') fitMrc();
-  if (b.dataset.tab === 'inflight') openInflight(() => db.kvGet('lastBriefing'), adDocs).catch((err) => showError(err, 'In-Flight'));
+  if (b.dataset.tab === 'inflight') openInflight(() => db.kvGet('lastBriefing'), adDocs, (b) => db.kvSet('lastBriefing', b)).catch((err) => showError(err, 'In-Flight'));
 }));
 
 // --- Lecture PDF ----------------------------------------------------------
@@ -80,6 +80,43 @@ async function pdfToText(file, onProgress) {
   }
   pdf.destroy();
   return pages;
+}
+
+// Cartes SIGWX du dossier (pages « SIGWX_HIG_LON_FIX_1706.GIF ») : page rendue, recadrée, remise à l'endroit.
+async function extractSigwx(file, pages) {
+  const want = pages.map((t, i) => [i + 1, /SIGWX_(MED|HIG)_(LON|WAS)_FIX_(\d{4})/.exec(t)]).filter(([, m]) => m);
+  if (!want.length) return [];
+  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  const out = [];
+  for (const [n, m] of want) {
+    const page = await pdf.getPage(n);
+    const vp = page.getViewport({ scale: 2 });
+    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: g, viewport: vp }).promise;
+    // Plus grande zone non blanche = l'image de la carte (on ignore la ligne de titre).
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    const rowInk = (y) => { let k = 0; for (let x = 0; x < c.width; x += 4) { const i = (y * c.width + x) * 4; if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) k++; } return k; };
+    const colInk = (x, y0, y1) => { let k = 0; for (let y = y0; y < y1; y += 4) { const i = (y * c.width + x) * 4; if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) k++; } return k; };
+    let y0 = 0, y1 = c.height - 1, best = [0, 0], run = 0;
+    for (let y = 0; y < c.height; y++) { if (rowInk(y) > c.width / 16) { run++; if (run > best[1]) best = [y - run + 1, run]; } else run = 0; }
+    [y0, y1] = [best[0], best[0] + best[1]];
+    let x0 = 0, x1 = c.width - 1;
+    while (x0 < x1 && colInk(x0, y0, y1) < (y1 - y0) / 16) x0++;
+    while (x1 > x0 && colInk(x1, y0, y1) < (y1 - y0) / 16) x1--;
+    const w = x1 - x0, h = y1 - y0;
+    if (w < 100 || h < 100) continue;
+    // Les cartes Lido sont couchées (texte de haut en bas) : rotation de 90° vers la gauche si elles sont plus hautes que larges.
+    const portrait = h > w;
+    const r = document.createElement('canvas'); r.width = portrait ? h : w; r.height = portrait ? w : h;
+    const rg = r.getContext('2d');
+    if (portrait) { rg.translate(0, w); rg.rotate(-Math.PI / 2); }
+    rg.drawImage(c, x0, y0, w, h, 0, 0, w, h);
+    out.push({ level: m[1], center: m[2], valid: m[3], img: r.toDataURL('image/jpeg', 0.82) });
+  }
+  pdf.destroy();
+  return out;
 }
 
 // --- Dispatch : dossiers chargés, puis bouton « Analyser » ------------------
@@ -115,6 +152,7 @@ $('#dossierInput').addEventListener('change', async (e) => {
     for (const [i, file] of files.entries()) {
       const pages = await pdfToText(file, (n, t) => { box.innerHTML = `<p class="muted">Lecture ${files.length > 1 ? `du dossier ${i + 1}/${files.length}, ` : ''}page ${n}/${t}…</p>`; });
       const d = { fileName: file.name, pages };
+      try { d.sigwx = await extractSigwx(file, pages); } catch (err) { d.sigwx = []; console.warn('SIGWX', err); }
       const k = legLabel(d);
       loaded = loaded.filter((x) => legLabel(x) !== k);
       loaded.push(d);
@@ -135,6 +173,7 @@ async function analyse() {
       ? buildPreparation(dossiers, { ...commuteOpts(), ap })
       : buildBriefing(dossiers.flatMap((d) => d.pages), dossiers.map((f) => f.fileName).join(' + '));
     if (!b) throw new Error('Aucun vol reconnu dans ce dossier.');
+    b.sigwx = Object.fromEntries(loaded.map((d) => [/\b(TO\d{3,4}[A-Z]?)\s+>>/.exec(d.pages.slice(0, 3).join('\n'))?.[1], d.sigwx || []]).filter(([k, v]) => k && v.length));
     renderBriefing(b);
     await db.kvSet('lastBriefing', b);
     out.scrollIntoView({ behavior: 'smooth' });
