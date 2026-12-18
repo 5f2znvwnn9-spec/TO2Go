@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.11.13';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.13';
-import { abeam } from './airports.js?v=0.11.13';
-import { rwyPlan } from './rwy.js?v=0.11.13';
+import * as AB from './aviobook.js?v=0.11.14';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.14';
+import { abeam } from './airports.js?v=0.11.14';
+import { rwyPlan } from './rwy.js?v=0.11.14';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -384,7 +384,7 @@ function fuelChoice(leg, W, notams = {}) {
   if (dep?.temp != null && dep.temp <= 3 && wet) T('modéré', `Dégivrage possible à ${leg.dep}`, `OAT ${dep.temp} °C avec précipitations ou brume : roulage et attente au dégivrage plus longs.`, f.taxi || 200);
   const hz = dest?.hz || new Map();
   const destBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => hz.has(k));
-  if (hz.has('ts')) T('élevé', `Orages / CB à l'arrivée ${leg.dest}`, 'Contournements et attente possibles dans la fenêtre d\'arrivée (TAF).', kgMin(15));
+  if (hz.has('ts')) T('élevé', `Orages / CB à l'arrivée ${leg.dest}`, 'Contournements et attente possibles à l\'arrivée (TAF).', kgMin(15));
   else if (destBad.length) T('élevé', `Arrivée dégradée à ${leg.dest} (${destBad.map((k) => hz.get(k).toLowerCase()).join(', ')})`, 'LVP ou attente probables à l\'ETA : prévoir 15 min d\'attente.', kgMin(15));
   else if (hz.has('gust')) T('modéré', `Rafales à l'arrivée ${leg.dest}`, 'Approche plus exigeante, remise de gaz possible : prévoir 5 min.', kgMin(5));
   const altBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => altn?.hz?.has(k));

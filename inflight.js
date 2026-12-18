@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.13';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.13';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.14';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.14';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.11.13';
+import { rwyPlan } from './rwy.js?v=0.11.14';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -273,16 +273,16 @@ function drawDynamic(P) {
   const near = (a) => a.sort((x, y) => Math.max(0, -x.m, x.m - total) - Math.max(0, -y.m, y.m - total))[0];
   // En vol : distance au point du log de nav le plus proche, niveau et phase (montée / croisière / descente).
   const where = (m) => {
-    if (m <= 0) return `au sol ${leg.dep}`;
-    if (m >= total) return `au sol ${leg.dest}`;
+    if (m <= 0) return `Au sol ${leg.dep}<br><i>avant le décollage</i>`;
+    if (m >= total) return `Au sol ${leg.dest}<br><i>après l'atterrissage</i>`;
     const [la, lo] = posAt(leg, times, m);
     const here = L.latLng(la, lo);
     let best = null;
     leg.navPts.forEach((p, i) => { if (!/^[A-Z0-9]{2,5}$/.test(p.id || '')) return; const d = here.distanceTo(L.latLng(p.lat, p.lon)) / 1852; if (!best || d < best.d) best = { p, i, d, t: times[i] }; });
     const fl = flAt(leg, times, m), fa = flAt(leg, times, m - 2), fb = flAt(leg, times, m + 2);
-    const ph = fb > fa + 5 ? 'en montée, passant' : fb < fa - 5 ? 'en descente, passant' : 'en croisière,';
+    const ph = fb > fa + 5 ? 'en montée' : fb < fa - 5 ? 'en descente' : 'en croisière';
     const pos = best ? (best.d < 3 ? `à la verticale de ${best.p.id}` : `${Math.round(best.d)} NM ${m < best.t ? 'avant' : 'après'} ${best.p.id}`) : '';
-    return `${pos} · ${ph} FL${String(fl).padStart(3, '0')}`;
+    return `FL${String(fl).padStart(3, '0')} ${ph}${pos ? `<br><i>${pos}</i>` : ''}`;
   };
   const tw = (ev) => (Math.abs(ev.la) >= 30 ? 30 : 15);
   const r = near(rises), st = near(sets);
