@@ -57,7 +57,9 @@
     <section id="mrc" class="tab"><iframe id="mrcFrame" title="MRC" allow="geolocation; screen-wake-lock; fullscreen"></iframe></section>
 
     <section id="library" class="tab">
+      <div id="libSources" class="seg"><button data-src="docunet">Docunet</button><button data-src="lido">Lido</button></div>
       <div id="libFolders" class="chips"></div>
+      <p class="muted small">Nomme chaque carte « OACI TYPE », par ex. <b>LFPO MRC</b>, <b>LFPO AOI</b>, <b>LMML AFC</b> : l'appli la classe toute seule et la propose dans Dispatch et In-Flight.</p>
       <label class="drop">
         <input type="file" id="libInput" accept="application/pdf" multiple hidden>
         <strong>Ajouter des PDF dans <span id="libTarget">Autres</span></strong>

@@ -11,7 +11,7 @@ const BOUNDS = [[10, -35], [75, 65]];
 
 import { rwyPlan } from './rwy.js?v=0.9.3';
 
-let data = null, brief = null, panels = [], liveWx = {};
+let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
 const NM100 = 100;
 
 async function loadData() {
@@ -114,7 +114,8 @@ function adPopup(ad, role, w, extra = {}) {
     <div><b>Piste</b> : ${plan?.rwy ? `<b class="qfu">${esc(plan.rwy)}</b> <small>(${plan.src === 'OFP' ? 'OFP' : plan.src === 'vent' ? 'vent ' + esc(plan.windTxt) : 'vent faible'})</small>` : 'non trouvé'}${plan?.wind ? ` · ${esc(plan.wind)} possible` : ''}</div>
     ${plan?.apch ? `<div><b>Approche</b> : ${esc(plan.apch)}</div><div><small>${plan.minima.map(esc).join('<br>')}</small></div>` : ''}
     ${a ? `<div><small>Altitude ${a[4]} ft · pistes ${a[5].filter((r, i) => i % 2 === 0).map((r) => esc(r[0])).join(', ')}</small></div>` : ''}
-    ${st?.cpdlc ? `<div><small>CPDLC ${esc(st.cpdlc)} · NADP ${esc(st.nadp || '—')}</small></div>` : ''}</div>`;
+    ${st?.cpdlc ? `<div><small>CPDLC ${esc(st.cpdlc)} · NADP ${esc(st.nadp || '—')}</small></div>` : ''}
+    ${docsByAd[ad]?.length ? `<div>${docsByAd[ad].map((x) => `<button class="link" data-open="${esc(x.id)}">📄 ${esc(x.type)}</button>`).join(' ')}</div>` : ''}</div>`;
 }
 function adMarker(P, ad, role, html, color) {
   const a = data.ap[ad];
@@ -185,7 +186,7 @@ function drawStatic(P) {
     const near = d <= NM100;
     if (near) P.near.push(o.icao);
     const popup = near ? adPopup(o.icao, `${o.dest} · ${Math.round(d)} NM de la route`, null)
-      : `<div class="adpop"><b>${esc(o.icao)}</b> ${esc(o.city || a[2])} <small>${esc(o.dest)}</small><div><small>${Math.round(d)} NM de la route : météo non chargée (plus de 100 NM)</small></div></div>`;
+      : `<div class="adpop"><b>${esc(o.icao)}</b> ${esc(o.city || a[2])} <small>${esc(o.dest)}</small><div><small>${Math.round(d)} NM de la route : météo non chargée (plus de 100 NM)</small></div>${docsByAd[o.icao]?.length ? `<div>${docsByAd[o.icao].map((x) => `<button class="link" data-open="${esc(x.id)}">📄 ${esc(x.type)}</button>`).join(' ')}</div>` : ''}</div>`;
     L.circleMarker([a[0], a[1]], { radius: near ? 4 : 3, color: near ? '#fff' : '#cfd8dc', weight: 1, fillColor: near ? '#9be7a1' : '#90a4ae', fillOpacity: near ? 1 : 0.7 })
       .bindPopup(popup, { maxWidth: 320 }).bindTooltip(o.icao, { direction: 'right', className: 'ad-tip' }).addTo(layers.auth);
   }
@@ -269,16 +270,19 @@ function buildPanel(leg, i, n) {
 }
 
 let shown = null;
-export async function openInflight(getBriefing) {
+export async function openInflight(getBriefing, getAdDocs) {
   const box = document.getElementById('inflight');
   brief = await getBriefing();
+  const nd = getAdDocs ? await getAdDocs().catch(() => ({})) : {};
+  const docsChanged = JSON.stringify(nd) !== JSON.stringify(docsByAd);
+  docsByAd = nd;
   if (brief?.version === 4) await loadData();
   if (!brief || brief.version !== 4 || !legs().length) {
     document.getElementById('ifEmpty').hidden = false; document.getElementById('ifMain').hidden = true; return;
   }
   document.getElementById('ifEmpty').hidden = true; document.getElementById('ifMain').hidden = false;
   const key = brief.createdAt + Object.keys(liveWx).length;
-  if (shown !== key) {
+  if (shown !== key || docsChanged) {
     for (const P of panels) P.map.remove();
     document.getElementById('ifPanels').innerHTML = '';
     const L0 = legs();
@@ -288,12 +292,12 @@ export async function openInflight(getBriefing) {
   if (!box.dataset.bound) {
     box.dataset.bound = '1';
     document.getElementById('ifOffline').addEventListener('click', downloadTiles);
-    document.getElementById('ifWx').addEventListener('click', () => fetchLiveWx(getBriefing));
+    document.getElementById('ifWx').addEventListener('click', () => fetchLiveWx(getBriefing, getAdDocs));
   }
 }
 
 // Météo en ligne (aviationweather.gov) pour les terrains à moins de 100 NM des routes ; sans réseau, on garde celle du dossier.
-async function fetchLiveWx(getBriefing) {
+async function fetchLiveWx(getBriefing, getAdDocs) {
   const state = document.getElementById('ifWxState');
   const ids = [...new Set(panels.flatMap((P) => [P.leg.dep, P.leg.dest, P.leg.altn, ...P.near]).filter(Boolean))];
   if (!navigator.onLine) { state.textContent = 'Pas de réseau : météo du dossier.'; return; }
@@ -311,7 +315,7 @@ async function fetchLiveWx(getBriefing) {
     for (const blk of t.split(/\n(?=TAF )/).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean)) { const id = /^TAF (?:AMD |COR )?([A-Z]{4}) /.exec(blk)?.[1]; if (id) (liveWx[id] ||= {}).taf = blk; }
     state.textContent = `Météo en ligne : ${Object.keys(liveWx).length} terrains, ${new Date().toISOString().slice(11, 16)}Z.`;
     shown = null;
-    await openInflight(getBriefing);
+    await openInflight(getBriefing, getAdDocs);
   } catch (err) {
     state.textContent = `Météo en ligne indisponible (${err.message}) : météo du dossier.`;
   }

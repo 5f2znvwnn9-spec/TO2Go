@@ -233,3 +233,10 @@ table.pt tr.grp td { background:#e9f6ec; font-weight:800; font-size:12px; }
 @media (max-width: 700px) { nav { gap:2px; padding:6px 4px; } nav button { padding:8px 4px; font-size:12.5px; } }
 .fiche-add { margin:8px 0; }
 .fiche-add input { font-size:16px; padding:6px; border-radius:8px; border:1px solid var(--muted); background:var(--card); color:var(--fg); }
+/* Bibliothèque : Docunet / Lido */
+.seg { display:flex; gap:0; margin-bottom:8px; border:1px solid var(--brand); border-radius:10px; overflow:hidden; }
+.seg button { flex:1; border:0; padding:10px; font-size:16px; font-weight:700; background:var(--card); color:var(--fg); }
+.seg button.active { background:var(--brand); color:#fff; }
+.list button.ghost { background:transparent; color:var(--fg); border:1px solid var(--muted); padding:6px 9px; }
+p.small { font-size:12.5px; margin:4px 0 8px; }
+.adpop .link { font-size:12px; padding:2px 4px; }

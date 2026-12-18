@@ -89,3 +89,6 @@ export async function search(query, { limit = 50, kind = 'library' } = {}) {
 
 export async function kvGet(k) { const db = await open(); return result(db.transaction('kv').objectStore('kv').get(k)); }
 export async function kvSet(k, v) { const db = await open(); const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); await done(tx); }
+
+// Met à jour les métadonnées d'un document (nom, espace) sans toucher au PDF ni à l'index.
+export async function updateMeta(meta) { const db = await open(); const tx = db.transaction('docs', 'readwrite'); tx.objectStore('docs').put(meta); await done(tx); }

@@ -65,7 +65,7 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   const f = $('#mrcFrame');
   if (b.dataset.tab === 'mrc' && !f.src) f.src = 'mrc/index.html?v=' + APP_VERSION;
   if (b.dataset.tab === 'mrc') fitMrc();
-  if (b.dataset.tab === 'inflight') openInflight(() => db.kvGet('lastBriefing')).catch((err) => showError(err, 'In-Flight'));
+  if (b.dataset.tab === 'inflight') openInflight(() => db.kvGet('lastBriefing'), adDocs).catch((err) => showError(err, 'In-Flight'));
 }));
 
 // --- Lecture PDF ----------------------------------------------------------
@@ -248,12 +248,14 @@ function commuteOpts() {
 // Section 7 : extraits des AOI de la Bibliothèque pour chaque terrain.
 async function fillAoi() {
   const boxes = [...document.querySelectorAll('#briefingOut [data-aoi]')];
+  const byAd = await adDocs();
   for (const box of boxes) {
     const ad = box.dataset.aoi;
-    const hits = (await db.search(ad, { limit: 200 })).filter((h) => (h.doc.folder || 'Autres') === 'AOI').slice(0, 4);
-    box.innerHTML = hits.length
-      ? hits.map((h) => `<div class="hit"><small><b>${esc(h.doc.name)}</b> p. ${h.page}</small><br>…${esc(h.snippet.replace(/\s+/g, ' '))}…</div>`).join('')
-      : `<span class="nf">non trouvé</span> <small class="muted">: aucun AOI ${esc(ad)} dans la Bibliothèque (dossier AOI).</small>`;
+    const mine = byAd[ad] || [];
+    const hits = mine.some((x) => x.type === 'AOI') ? [] : (await db.search(ad, { limit: 200 })).filter((h) => folderOf(h.doc) === 'AOI').slice(0, 3);
+    box.innerHTML = (mine.length ? `<div>${adDocButtons(mine)}</div>` : '')
+      + (hits.length ? hits.map((h) => `<div class="hit"><small><b>${esc(h.doc.name)}</b> p. ${h.page}</small><br>…${esc(h.snippet.replace(/\s+/g, ' '))}…</div>`).join('') : '')
+      + (!mine.length && !hits.length ? `<span class="nf">non trouvé</span> <small class="muted">: aucune carte « ${esc(ad)} AOI » ou « ${esc(ad)} MRC » dans la Bibliothèque.</small>` : '');
   }
 }
 
@@ -267,49 +269,81 @@ document.addEventListener('click', (e) => {
 navigator.storage?.persisted?.().then((p) => p || navigator.storage.persist?.()).catch(() => {});
 db.kvGet('lastBriefing').then((b) => b && b.version === 4 && renderBriefing(b)).catch((err) => showError(err, 'dernier briefing'));
 
-// --- Bibliothèque ---------------------------------------------------------
-const FOLDERS = ['AOI', 'MRC', 'AFC', 'MANEX', 'Autres'];
+// --- Bibliothèque : deux espaces, Docunet (manuels) et Lido (cartes) ----------------
+// Convention de nom : « OACI TYPE » (ex. « LFPO MRC », « LFPO AOI ») -> terrain et type reconnus automatiquement.
+const docKey = (name) => {
+  const m = /^([A-Z]{4})[\s_-]+([A-Za-z0-9]+)/.exec(String(name || '').replace(/\.[a-z0-9]+$/i, '').trim());
+  return m ? { icao: m[1], type: m[2].toUpperCase() } : null;
+};
+const LIDO_TYPES = ['MRC', 'AFC', 'IAC', 'SID', 'STAR', 'ADC', 'GND'];
+const srcOf = (d) => d.source || (LIDO_TYPES.includes(docKey(d.name)?.type || d.folder) ? 'lido' : 'docunet');
+const folderOf = (d) => docKey(d.name)?.type || d.folder || 'Autres';
+const BASE_FOLDERS = { docunet: ['MANEX', 'AOI'], lido: ['MRC', 'AFC'] };
+let currentSrc = localStorage.getItem('libSrc') || 'docunet';
 let currentFolder = localStorage.getItem('libFolder') || 'Tous';
 function renderFolders(docs) {
-  const count = (f) => docs.filter((d) => (f === 'Tous' ? true : (d.folder || 'Autres') === f)).length;
-  $('#libFolders').innerHTML = ['Tous', ...FOLDERS].map((f) => `<button data-folder="${f}" class="${f === currentFolder ? 'active' : ''}">${f} <small>${count(f)}</small></button>`).join('');
-  $('#libTarget').textContent = currentFolder === 'Tous' ? 'Autres' : currentFolder;
+  document.querySelectorAll('#libSources [data-src]').forEach((b) => b.classList.toggle('active', b.dataset.src === currentSrc));
+  const folders = [...new Set([...BASE_FOLDERS[currentSrc], ...docs.map(folderOf)])];
+  if (currentFolder !== 'Tous' && !folders.includes(currentFolder)) currentFolder = 'Tous';
+  const count = (f) => docs.filter((d) => f === 'Tous' || folderOf(d) === f).length;
+  $('#libFolders').innerHTML = ['Tous', ...folders].map((f) => `<button data-folder="${esc(f)}" class="${f === currentFolder ? 'active' : ''}">${esc(f)} <small>${count(f)}</small></button>`).join('');
+  $('#libTarget').textContent = `${currentSrc === 'lido' ? 'Lido' : 'Docunet'}${currentFolder === 'Tous' ? '' : ' · ' + currentFolder}`;
 }
 async function refreshLibrary() {
-  const all = await db.listDocs('library');
+  const all = (await db.listDocs('library')).filter((d) => srcOf(d) === currentSrc);
   renderFolders(all);
-  const docs = all.filter((d) => currentFolder === 'Tous' || (d.folder || 'Autres') === currentFolder);
+  const docs = all.filter((d) => currentFolder === 'Tous' || folderOf(d) === currentFolder);
   $('#libList').innerHTML = docs.map((d) => `
-    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(d.folder || 'Autres')} · ${d.pages} p. · ${fmtSize(d.size)}</div></div>
-      <button data-open="${d.id}">Ouvrir</button><button class="del" data-del="${d.id}">Suppr.</button></li>`).join('')
-    || `<li class="muted">Aucun document${currentFolder === 'Tous' ? '' : ' dans ' + currentFolder}. Choisis un dossier puis ajoute tes PDF.</li>`;
+    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(folderOf(d))}${docKey(d.name) ? ' · ' + esc(docKey(d.name).icao) : ''} · ${d.pages} p. · ${fmtSize(d.size)}</div></div>
+      <button data-open="${d.id}">Ouvrir</button><button class="ghost" data-ren="${d.id}" title="Renommer">✎</button><button class="ghost" data-move="${d.id}" title="Changer d'espace">⇄</button><button class="del" data-del="${d.id}">Suppr.</button></li>`).join('')
+    || `<li class="muted">Aucun document${currentFolder === 'Tous' ? '' : ' dans ' + esc(currentFolder)}. Ajoute tes PDF ci-dessus.</li>`;
 }
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
+  const s = e.target.closest('#libSources [data-src]');
+  if (s) { currentSrc = s.dataset.src; currentFolder = 'Tous'; localStorage.setItem('libSrc', currentSrc); localStorage.setItem('libFolder', 'Tous'); refreshLibrary(); return; }
   const f = e.target.closest('[data-folder]');
-  if (!f) return;
-  currentFolder = f.dataset.folder;
-  localStorage.setItem('libFolder', currentFolder);
+  if (f) { currentFolder = f.dataset.folder; localStorage.setItem('libFolder', currentFolder); refreshLibrary(); return; }
+  const r = e.target.closest('[data-ren],[data-move]');
+  if (!r) return;
+  const d = (await db.listDocs()).find((x) => x.id === (r.dataset.ren || r.dataset.move));
+  if (!d) return;
+  if (r.dataset.ren) {
+    const n = prompt('Nouveau nom (ex. « LFPO MRC ») :', d.name.replace(/\.pdf$/i, ''));
+    if (!n || !n.trim()) return;
+    d.name = n.trim() + (/\.pdf$/i.test(d.name) && !/\.pdf$/i.test(n) ? '.pdf' : '');
+    if (docKey(d.name)) d.folder = docKey(d.name).type;
+  } else d.source = srcOf(d) === 'lido' ? 'docunet' : 'lido';
+  await db.updateMeta(d);
   refreshLibrary();
 });
 
 $('#libInput').addEventListener('change', async (e) => {
   const files = [...e.target.files];
-  const folder = currentFolder === 'Tous' ? 'Autres' : currentFolder;
   for (const [i, file] of files.entries()) {
     const label = `(${i + 1}/${files.length}) ${file.name}`;
+    const folder = docKey(file.name)?.type || (currentFolder === 'Tous' ? 'Autres' : currentFolder);
     try {
       const pages = await pdfToText(file, (n, t) => { $('#libStatus').textContent = `Indexation ${label} : page ${n}/${t}`; });
       const id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(16).slice(2);
-      await db.addDoc({ id, kind: 'library', folder, name: file.name, size: file.size, pages: pages.length, added: Date.now() }, file, pages);
+      await db.addDoc({ id, kind: 'library', source: currentSrc, folder, name: file.name, size: file.size, pages: pages.length, added: Date.now() }, file, pages);
     } catch (err) {
       $('#libStatus').textContent = `Échec sur ${file.name} : ${err.message}`;
     }
   }
-  $('#libStatus').textContent = files.length ? `${files.length} document(s) ajouté(s) dans ${folder}.` : '';
+  $('#libStatus').textContent = files.length ? `${files.length} document(s) ajouté(s) dans ${currentSrc === 'lido' ? 'Lido' : 'Docunet'}.` : '';
   e.target.value = '';
   navigator.storage?.persist?.();
   refreshLibrary();
 });
+
+// Documents d'un terrain d'après leur nom « OACI TYPE » : { LFPO: [{id, type, name}] }.
+async function adDocs() {
+  const out = {};
+  for (const d of await db.listDocs('library')) { const k = docKey(d.name); if (k) (out[k.icao] ||= []).push({ id: d.id, type: k.type, name: d.name }); }
+  for (const v of Object.values(out)) v.sort((a, b) => a.type.localeCompare(b.type));
+  return out;
+}
+const adDocButtons = (list) => (list || []).map((x) => `<button class="link" data-open="${x.id}">📄 ${esc(x.type)}</button>`).join(' ');
 
 async function openDoc(id, page) {
   const blob = await db.getBlob(id);
