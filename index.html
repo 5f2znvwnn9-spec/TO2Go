@@ -16,7 +16,7 @@
 </head>
 <body>
   <header>
-    <h1>TO2Go <small id="hver" style="font-size:11px;opacity:.8">v0.9.2</small></h1>
+    <h1>TO2Go <small id="hver" style="font-size:11px;opacity:.8">v0.9.3</small></h1>
     <span id="net" class="pill">…</span>
   </header>
 
@@ -25,6 +25,7 @@
     <button data-tab="inflight">In-Flight</button>
     <button data-tab="mrc">MRC</button>
     <button data-tab="library">Bibliothèque</button>
+    <button data-tab="fiches">Fiche info</button>
     <button data-tab="settings">Réglages</button>
   </nav>
 
@@ -45,20 +46,20 @@
       <p id="ifEmpty" class="card muted">Charge un dossier de vol dans Dispatch et lance l'analyse : le tracé apparaîtra ici.</p>
       <div id="ifMain" hidden>
         <div class="if-bar">
-          <select id="ifLeg"></select>
-          <label>Décollage (Z) <input id="ifTakeoff" type="time"></label>
           <button id="ifOffline" class="small">Carte hors ligne (14 Mo)</button>
+          <button id="ifWx" class="small">Météo en ligne (terrains à moins de 100 NM)</button>
+          <span id="ifWxState" class="muted"></span>
         </div>
-        <div class="if-bar"><input id="ifSlider" type="range" min="0" max="180" step="1" value="0"><span id="ifNow"></span></div>
-        <div id="ifMap"></div>
-        <div id="ifInfo" class="ppv"></div>
+        <div id="ifPanels"></div>
       </div>
     </section>
 
     <section id="mrc" class="tab"><iframe id="mrcFrame" title="MRC" allow="geolocation; screen-wake-lock; fullscreen"></iframe></section>
 
     <section id="library" class="tab">
+      <div id="libSources" class="seg"><button data-src="docunet">Docunet</button><button data-src="lido">Lido</button></div>
       <div id="libFolders" class="chips"></div>
+      <p class="muted small">Nomme chaque carte « OACI TYPE », par ex. <b>LFPO MRC</b>, <b>LFPO AOI</b>, <b>LMML AFC</b> : l'appli la classe toute seule et la propose dans Dispatch et In-Flight.</p>
       <label class="drop">
         <input type="file" id="libInput" accept="application/pdf" multiple hidden>
         <strong>Ajouter des PDF dans <span id="libTarget">Autres</span></strong>
@@ -68,6 +69,23 @@
       <div id="libStatus" class="muted"></div>
       <ul id="libList" class="list"></ul>
       <ul id="libResults" class="list"></ul>
+    </section>
+
+    <section id="fiches" class="tab">
+      <div id="ficheThemes" class="chips"></div>
+      <div class="fiche-add">
+        <label>Thème <input id="ficheTheme" list="ficheThemeList" placeholder="ex. Météo, Performances, Cours CRM" style="width:220px"></label>
+        <datalist id="ficheThemeList"></datalist>
+      </div>
+      <label class="drop">
+        <input type="file" id="ficheInput" accept="application/pdf,image/*,.html,.htm,.md,.txt" multiple hidden>
+        <strong>Ajouter des fiches (PDF, images, HTML, texte)</strong>
+        <small>Tes cours résumés et ta doc, stockés dans l'appli et consultables hors ligne. Conservés lors des mises à jour.</small>
+      </label>
+      <input type="search" id="ficheSearch" placeholder="Rechercher dans les fiches…">
+      <div id="ficheStatus" class="muted"></div>
+      <ul id="ficheList" class="list"></ul>
+      <ul id="ficheResults" class="list"></ul>
     </section>
 
     <section id="settings" class="tab">
@@ -86,6 +104,6 @@
     </section>
   </main>
 
-  <script type="module" src="app.js?v=0.9.2"></script>
+  <script type="module" src="app.js?v=0.9.3"></script>
 </body>
 </html>

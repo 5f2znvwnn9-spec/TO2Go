@@ -63,7 +63,7 @@ export async function deleteDoc(id) {
 // Recherche plein texte simple (sans accents, insensible à la casse).
 export const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-export async function search(query, { limit = 50 } = {}) {
+export async function search(query, { limit = 50, kind = 'library' } = {}) {
   const q = norm(query.trim());
   if (q.length < 2) return [];
   const db = await open();
@@ -76,7 +76,7 @@ export async function search(query, { limit = 50 } = {}) {
       if (!c || out.length >= limit) return resolve();
       const { docId, n, text } = c.value;
       const doc = docs[docId];
-      if (doc && doc.kind === 'library') {
+      if (doc && doc.kind === kind) {
         const i = norm(text).indexOf(q);
         if (i >= 0) out.push({ doc, page: n, snippet: text.slice(Math.max(0, i - 60), i + q.length + 80), at: i - Math.max(0, i - 60), len: q.length });
       }
@@ -89,3 +89,6 @@ export async function search(query, { limit = 50 } = {}) {
 
 export async function kvGet(k) { const db = await open(); return result(db.transaction('kv').objectStore('kv').get(k)); }
 export async function kvSet(k, v) { const db = await open(); const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); await done(tx); }
+
+// Met à jour les métadonnées d'un document (nom, espace) sans toucher au PDF ni à l'index.
+export async function updateMeta(meta) { const db = await open(); const tx = db.transaction('docs', 'readwrite'); tx.objectStore('docs').put(meta); await done(tx); }

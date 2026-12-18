@@ -1,14 +1,14 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.2';
-import * as db from './db.js?v=0.9.2';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.2';
-import { isAvioBook } from './aviobook.js?v=0.9.2';
-import { buildPreparation } from './prep.js?v=0.9.2';
-import { renderPrep } from './render.js?v=0.9.2';
-import { openInflight } from './inflight.js?v=0.9.2';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.3';
+import * as db from './db.js?v=0.9.3';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.3';
+import { isAvioBook } from './aviobook.js?v=0.9.3';
+import { buildPreparation } from './prep.js?v=0.9.3';
+import { renderPrep } from './render.js?v=0.9.3';
+import { openInflight } from './inflight.js?v=0.9.3';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.2';
+export const APP_VERSION = '0.9.3';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -65,7 +65,7 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   const f = $('#mrcFrame');
   if (b.dataset.tab === 'mrc' && !f.src) f.src = 'mrc/index.html?v=' + APP_VERSION;
   if (b.dataset.tab === 'mrc') fitMrc();
-  if (b.dataset.tab === 'inflight') openInflight(() => db.kvGet('lastBriefing')).catch((err) => showError(err, 'In-Flight'));
+  if (b.dataset.tab === 'inflight') openInflight(() => db.kvGet('lastBriefing'), adDocs).catch((err) => showError(err, 'In-Flight'));
 }));
 
 // --- Lecture PDF ----------------------------------------------------------
@@ -129,8 +129,9 @@ async function analyse() {
   await new Promise((r) => setTimeout(r, 30));
   try {
     const dossiers = loaded;
+    const ap = await fetch('data/ap.json').then((r) => r.json()).catch(() => null);
     const b = dossiers.every((d) => isAvioBook(d.pages.join('\n')))
-      ? buildPreparation(dossiers, commuteOpts())
+      ? buildPreparation(dossiers, { ...commuteOpts(), ap })
       : buildBriefing(dossiers.flatMap((d) => d.pages), dossiers.map((f) => f.fileName).join(' + '));
     if (!b) throw new Error('Aucun vol reconnu dans ce dossier.');
     renderBriefing(b);
@@ -247,12 +248,14 @@ function commuteOpts() {
 // Section 7 : extraits des AOI de la Bibliothèque pour chaque terrain.
 async function fillAoi() {
   const boxes = [...document.querySelectorAll('#briefingOut [data-aoi]')];
+  const byAd = await adDocs();
   for (const box of boxes) {
     const ad = box.dataset.aoi;
-    const hits = (await db.search(ad, { limit: 200 })).filter((h) => (h.doc.folder || 'Autres') === 'AOI').slice(0, 4);
-    box.innerHTML = hits.length
-      ? hits.map((h) => `<div class="hit"><small><b>${esc(h.doc.name)}</b> p. ${h.page}</small><br>…${esc(h.snippet.replace(/\s+/g, ' '))}…</div>`).join('')
-      : `<span class="nf">non trouvé</span> <small class="muted">: aucun AOI ${esc(ad)} dans la Bibliothèque (dossier AOI).</small>`;
+    const mine = byAd[ad] || [];
+    const hits = mine.some((x) => x.type === 'AOI') ? [] : (await db.search(ad, { limit: 200 })).filter((h) => folderOf(h.doc) === 'AOI').slice(0, 3);
+    box.innerHTML = (mine.length ? `<div>${adDocButtons(mine)}</div>` : '')
+      + (hits.length ? hits.map((h) => `<div class="hit"><small><b>${esc(h.doc.name)}</b> p. ${h.page}</small><br>…${esc(h.snippet.replace(/\s+/g, ' '))}…</div>`).join('') : '')
+      + (!mine.length && !hits.length ? `<span class="nf">non trouvé</span> <small class="muted">: aucune carte « ${esc(ad)} AOI » ou « ${esc(ad)} MRC » dans la Bibliothèque.</small>` : '');
   }
 }
 
@@ -266,49 +269,81 @@ document.addEventListener('click', (e) => {
 navigator.storage?.persisted?.().then((p) => p || navigator.storage.persist?.()).catch(() => {});
 db.kvGet('lastBriefing').then((b) => b && b.version === 4 && renderBriefing(b)).catch((err) => showError(err, 'dernier briefing'));
 
-// --- Bibliothèque ---------------------------------------------------------
-const FOLDERS = ['AOI', 'MRC', 'AFC', 'MANEX', 'Autres'];
+// --- Bibliothèque : deux espaces, Docunet (manuels) et Lido (cartes) ----------------
+// Convention de nom : « OACI TYPE » (ex. « LFPO MRC », « LFPO AOI ») -> terrain et type reconnus automatiquement.
+const docKey = (name) => {
+  const m = /^([A-Z]{4})[\s_-]+([A-Za-z0-9]+)/.exec(String(name || '').replace(/\.[a-z0-9]+$/i, '').trim());
+  return m ? { icao: m[1], type: m[2].toUpperCase() } : null;
+};
+const LIDO_TYPES = ['MRC', 'AFC', 'IAC', 'SID', 'STAR', 'ADC', 'GND'];
+const srcOf = (d) => d.source || (LIDO_TYPES.includes(docKey(d.name)?.type || d.folder) ? 'lido' : 'docunet');
+const folderOf = (d) => docKey(d.name)?.type || d.folder || 'Autres';
+const BASE_FOLDERS = { docunet: ['MANEX', 'AOI'], lido: ['MRC', 'AFC'] };
+let currentSrc = localStorage.getItem('libSrc') || 'docunet';
 let currentFolder = localStorage.getItem('libFolder') || 'Tous';
 function renderFolders(docs) {
-  const count = (f) => docs.filter((d) => (f === 'Tous' ? true : (d.folder || 'Autres') === f)).length;
-  $('#libFolders').innerHTML = ['Tous', ...FOLDERS].map((f) => `<button data-folder="${f}" class="${f === currentFolder ? 'active' : ''}">${f} <small>${count(f)}</small></button>`).join('');
-  $('#libTarget').textContent = currentFolder === 'Tous' ? 'Autres' : currentFolder;
+  document.querySelectorAll('#libSources [data-src]').forEach((b) => b.classList.toggle('active', b.dataset.src === currentSrc));
+  const folders = [...new Set([...BASE_FOLDERS[currentSrc], ...docs.map(folderOf)])];
+  if (currentFolder !== 'Tous' && !folders.includes(currentFolder)) currentFolder = 'Tous';
+  const count = (f) => docs.filter((d) => f === 'Tous' || folderOf(d) === f).length;
+  $('#libFolders').innerHTML = ['Tous', ...folders].map((f) => `<button data-folder="${esc(f)}" class="${f === currentFolder ? 'active' : ''}">${esc(f)} <small>${count(f)}</small></button>`).join('');
+  $('#libTarget').textContent = `${currentSrc === 'lido' ? 'Lido' : 'Docunet'}${currentFolder === 'Tous' ? '' : ' · ' + currentFolder}`;
 }
 async function refreshLibrary() {
-  const all = await db.listDocs('library');
+  const all = (await db.listDocs('library')).filter((d) => srcOf(d) === currentSrc);
   renderFolders(all);
-  const docs = all.filter((d) => currentFolder === 'Tous' || (d.folder || 'Autres') === currentFolder);
+  const docs = all.filter((d) => currentFolder === 'Tous' || folderOf(d) === currentFolder);
   $('#libList').innerHTML = docs.map((d) => `
-    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(d.folder || 'Autres')} · ${d.pages} p. · ${fmtSize(d.size)}</div></div>
-      <button data-open="${d.id}">Ouvrir</button><button class="del" data-del="${d.id}">Suppr.</button></li>`).join('')
-    || `<li class="muted">Aucun document${currentFolder === 'Tous' ? '' : ' dans ' + currentFolder}. Choisis un dossier puis ajoute tes PDF.</li>`;
+    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(folderOf(d))}${docKey(d.name) ? ' · ' + esc(docKey(d.name).icao) : ''} · ${d.pages} p. · ${fmtSize(d.size)}</div></div>
+      <button data-open="${d.id}">Ouvrir</button><button class="ghost" data-ren="${d.id}" title="Renommer">✎</button><button class="ghost" data-move="${d.id}" title="Changer d'espace">⇄</button><button class="del" data-del="${d.id}">Suppr.</button></li>`).join('')
+    || `<li class="muted">Aucun document${currentFolder === 'Tous' ? '' : ' dans ' + esc(currentFolder)}. Ajoute tes PDF ci-dessus.</li>`;
 }
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
+  const s = e.target.closest('#libSources [data-src]');
+  if (s) { currentSrc = s.dataset.src; currentFolder = 'Tous'; localStorage.setItem('libSrc', currentSrc); localStorage.setItem('libFolder', 'Tous'); refreshLibrary(); return; }
   const f = e.target.closest('[data-folder]');
-  if (!f) return;
-  currentFolder = f.dataset.folder;
-  localStorage.setItem('libFolder', currentFolder);
+  if (f) { currentFolder = f.dataset.folder; localStorage.setItem('libFolder', currentFolder); refreshLibrary(); return; }
+  const r = e.target.closest('[data-ren],[data-move]');
+  if (!r) return;
+  const d = (await db.listDocs()).find((x) => x.id === (r.dataset.ren || r.dataset.move));
+  if (!d) return;
+  if (r.dataset.ren) {
+    const n = prompt('Nouveau nom (ex. « LFPO MRC ») :', d.name.replace(/\.pdf$/i, ''));
+    if (!n || !n.trim()) return;
+    d.name = n.trim() + (/\.pdf$/i.test(d.name) && !/\.pdf$/i.test(n) ? '.pdf' : '');
+    if (docKey(d.name)) d.folder = docKey(d.name).type;
+  } else d.source = srcOf(d) === 'lido' ? 'docunet' : 'lido';
+  await db.updateMeta(d);
   refreshLibrary();
 });
 
 $('#libInput').addEventListener('change', async (e) => {
   const files = [...e.target.files];
-  const folder = currentFolder === 'Tous' ? 'Autres' : currentFolder;
   for (const [i, file] of files.entries()) {
     const label = `(${i + 1}/${files.length}) ${file.name}`;
+    const folder = docKey(file.name)?.type || (currentFolder === 'Tous' ? 'Autres' : currentFolder);
     try {
       const pages = await pdfToText(file, (n, t) => { $('#libStatus').textContent = `Indexation ${label} : page ${n}/${t}`; });
       const id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(16).slice(2);
-      await db.addDoc({ id, kind: 'library', folder, name: file.name, size: file.size, pages: pages.length, added: Date.now() }, file, pages);
+      await db.addDoc({ id, kind: 'library', source: currentSrc, folder, name: file.name, size: file.size, pages: pages.length, added: Date.now() }, file, pages);
     } catch (err) {
       $('#libStatus').textContent = `Échec sur ${file.name} : ${err.message}`;
     }
   }
-  $('#libStatus').textContent = files.length ? `${files.length} document(s) ajouté(s) dans ${folder}.` : '';
+  $('#libStatus').textContent = files.length ? `${files.length} document(s) ajouté(s) dans ${currentSrc === 'lido' ? 'Lido' : 'Docunet'}.` : '';
   e.target.value = '';
   navigator.storage?.persist?.();
   refreshLibrary();
 });
+
+// Documents d'un terrain d'après leur nom « OACI TYPE » : { LFPO: [{id, type, name}] }.
+async function adDocs() {
+  const out = {};
+  for (const d of await db.listDocs('library')) { const k = docKey(d.name); if (k) (out[k.icao] ||= []).push({ id: d.id, type: k.type, name: d.name }); }
+  for (const v of Object.values(out)) v.sort((a, b) => a.type.localeCompare(b.type));
+  return out;
+}
+const adDocButtons = (list) => (list || []).map((x) => `<button class="link" data-open="${x.id}">📄 ${esc(x.type)}</button>`).join(' ');
 
 async function openDoc(id, page) {
   const blob = await db.getBlob(id);
@@ -352,7 +387,7 @@ $('#persistBtn').addEventListener('click', async () => { await navigator.storage
 // Version visible et remise à zéro (en cas de souci de mise à jour).
 document.querySelector('#ver').textContent = APP_VERSION;
 document.querySelector('#resetBtn')?.addEventListener('click', async () => {
-  if (!confirm('Recharger la dernière version de TO2Go ? Tes documents de la Bibliothèque sont conservés.')) return;
+  if (!confirm('Recharger la dernière version de TO2Go ? Tes documents de la Bibliothèque et tes fiches sont conservés.')) return;
   for (const r of (await navigator.serviceWorker?.getRegistrations?.()) || []) await r.unregister();
   for (const k of (await caches?.keys?.()) || []) if (k !== 'to2go-tiles') await caches.delete(k);
   await db.kvSet('lastBriefing', null);
@@ -366,3 +401,73 @@ function fitMrc() {
 }
 addEventListener('resize', fitMrc);
 addEventListener('orientationchange', () => setTimeout(fitMrc, 300));
+
+// --- Fiche info : cours résumés et doc perso (stockés sur l'appareil, jamais en ligne) ------
+let ficheTheme = localStorage.getItem('ficheThemeSel') || 'Toutes';
+const textOf = async (file) => {
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return pdfToText(file, (n, t) => { $('#ficheStatus').textContent = `Indexation ${file.name} : page ${n}/${t}`; });
+  if (/^image\//.test(file.type)) return [file.name];
+  const raw = await file.text();
+  const txt = /\.html?$/i.test(file.name) ? new DOMParser().parseFromString(raw, 'text/html').body.textContent : raw;
+  return [txt.replace(/\s+\n/g, '\n')];
+};
+async function refreshFiches() {
+  const all = await db.listDocs('fiche');
+  const themes = [...new Set(all.map((d) => d.folder || 'Divers'))].sort();
+  if (ficheTheme !== 'Toutes' && !themes.includes(ficheTheme)) ficheTheme = 'Toutes';
+  $('#ficheThemes').innerHTML = ['Toutes', ...themes].map((t) => `<button data-ftheme="${esc(t)}" class="${t === ficheTheme ? 'active' : ''}">${esc(t)} <small>${all.filter((d) => t === 'Toutes' || (d.folder || 'Divers') === t).length}</small></button>`).join('');
+  $('#ficheThemeList').innerHTML = themes.map((t) => `<option value="${esc(t)}">`).join('');
+  if (ficheTheme !== 'Toutes' && !$('#ficheTheme').value) $('#ficheTheme').value = ficheTheme;
+  const docs = all.filter((d) => ficheTheme === 'Toutes' || (d.folder || 'Divers') === ficheTheme);
+  $('#ficheList').innerHTML = docs.map((d) => `
+    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(d.folder || 'Divers')} · ${d.pages} p. · ${fmtSize(d.size)}</div></div>
+      <button data-fopen="${d.id}">Ouvrir</button><button class="del" data-fdel="${d.id}">Suppr.</button></li>`).join('')
+    || '<li class="muted">Aucune fiche. Choisis un thème puis ajoute tes cours résumés (PDF, images, HTML ou texte).</li>';
+}
+document.addEventListener('click', async (e) => {
+  const th = e.target.closest('[data-ftheme]');
+  if (th) { ficheTheme = th.dataset.ftheme; localStorage.setItem('ficheThemeSel', ficheTheme); $('#ficheTheme').value = ficheTheme === 'Toutes' ? '' : ficheTheme; refreshFiches(); return; }
+  const t = e.target.closest('[data-fopen],[data-fdel]');
+  if (!t) return;
+  if (t.dataset.fopen) openFiche(t.dataset.fopen, t.dataset.page);
+  if (t.dataset.fdel && confirm('Supprimer cette fiche de l\'appli ?')) { await db.deleteDoc(t.dataset.fdel); refreshFiches(); }
+});
+async function openFiche(id, page) {
+  const blob = await db.getBlob(id);
+  const meta = (await db.listDocs('fiche')).find((d) => d.id === id);
+  // Les fichiers texte / Markdown s'ouvrent en texte brut lisible ; le reste avec son type d'origine.
+  const typed = /\.(md|txt)$/i.test(meta?.name || '') ? new Blob([await blob.text()], { type: 'text/plain;charset=utf-8' }) : blob;
+  window.open(URL.createObjectURL(typed) + (page ? `#page=${page}` : ''), '_blank');
+}
+$('#ficheInput').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  const folder = $('#ficheTheme').value.trim() || (ficheTheme !== 'Toutes' ? ficheTheme : 'Divers');
+  for (const file of files) {
+    try {
+      const pages = await textOf(file);
+      const id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(16).slice(2);
+      await db.addDoc({ id, kind: 'fiche', folder, name: file.name, size: file.size, type: file.type, pages: pages.length, added: Date.now() }, file, pages);
+    } catch (err) { $('#ficheStatus').textContent = `Échec sur ${file.name} : ${err.message}`; }
+  }
+  $('#ficheStatus').textContent = files.length ? `${files.length} fiche(s) ajoutée(s) dans ${folder}.` : '';
+  e.target.value = '';
+  navigator.storage?.persist?.();
+  ficheTheme = folder; localStorage.setItem('ficheThemeSel', folder);
+  refreshFiches();
+});
+let ficheTimer;
+$('#ficheSearch').addEventListener('input', (e) => {
+  clearTimeout(ficheTimer);
+  ficheTimer = setTimeout(async () => {
+    const q = e.target.value;
+    const hits = await db.search(q, { kind: 'fiche' });
+    $('#ficheList').style.display = q.trim().length >= 2 ? 'none' : '';
+    $('#ficheResults').innerHTML = hits.map((h) => {
+      const s = h.snippet;
+      return `<li><div class="grow"><div>${esc(h.doc.name)} · p. ${h.page}</div>
+        <div class="sub">…${esc(s.slice(0, h.at))}<mark>${esc(s.slice(h.at, h.at + h.len))}</mark>${esc(s.slice(h.at + h.len))}…</div></div>
+        <button data-fopen="${h.doc.id}" data-page="${h.page}">Ouvrir</button></li>`;
+    }).join('') || (q.trim().length >= 2 ? '<li class="muted">Aucun résultat.</li>' : '');
+  }, 250);
+});
+refreshFiches();
