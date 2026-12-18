@@ -45,3 +45,4 @@ td:first-child { white-space:nowrap; }
 details summary { cursor:pointer; color:var(--muted); margin-top:8px; }
 button.link { border:0; background:transparent; color:var(--accent); padding:0 4px; font-size:13px; text-decoration:underline; }
 @media (prefers-color-scheme: dark) { button.link { color:var(--hl); } }
+.pre { white-space:pre-wrap; }
