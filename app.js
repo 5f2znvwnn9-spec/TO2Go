@@ -1,6 +1,9 @@
 import * as pdfjs from './vendor/pdf.min.mjs';
 import * as db from './db.js';
 import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js';
+import { isAvioBook } from './aviobook.js';
+import { buildPreparation } from './prep.js';
+import { renderPrep } from './render.js';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
@@ -8,6 +11,16 @@ pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Toute erreur s'affiche à l'écran (pratique sur iPhone, sans console).
+function showError(err, where = '') {
+  const box = document.querySelector('#errors');
+  if (!box) return;
+  box.hidden = false;
+  box.insertAdjacentHTML('beforeend', `<p><b>Erreur${where ? ' (' + where + ')' : ''}</b> : ${String(err?.message || err).replace(/[<>&]/g, '')}<br><small>${String(err?.stack || '').split('\n').slice(0, 3).join(' · ').replace(/[<>&]/g, '')}</small></p>`);
+}
+addEventListener('error', (e) => showError(e.error || e.message, 'page'));
+addEventListener('unhandledrejection', (e) => showError(e.reason, 'promesse'));
+
 const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + ' Go' : b > 1e6 ? (b / 1e6).toFixed(1) + ' Mo' : Math.round(b / 1e3) + ' Ko');
 
 // --- Hors ligne -----------------------------------------------------------
@@ -47,17 +60,26 @@ async function pdfToText(file, onProgress) {
 
 // --- Briefing -------------------------------------------------------------
 $('#dossierInput').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
+  const files = [...e.target.files];
+  if (!files.length) return;
   const out = $('#briefingOut');
   out.innerHTML = '<p class="muted">Lecture du dossier…</p>';
   try {
-    const pages = await pdfToText(file, (n, t) => { out.innerHTML = `<p class="muted">Lecture page ${n}/${t}…</p>`; });
-    const b = buildBriefing(pages, file.name);
-    await db.kvSet('lastBriefing', b);
+    const dossiers = [];
+    for (const [i, file] of files.entries()) {
+      const pages = await pdfToText(file, (n, t) => { out.innerHTML = `<p class="muted">Lecture ${files.length > 1 ? `du dossier ${i + 1}/${files.length}, ` : ''}page ${n}/${t}…</p>`; });
+      dossiers.push({ fileName: file.name, pages });
+    }
+    out.innerHTML = '<p class="muted">Préparation du briefing…</p>';
+    const b = dossiers.every((d) => isAvioBook(d.pages.join('\n')))
+      ? buildPreparation(dossiers)
+      : buildBriefing(dossiers.flatMap((d) => d.pages), files.map((f) => f.name).join(' + '));
+    if (!b) throw new Error('Aucun vol reconnu dans ce dossier.');
     renderBriefing(b);
+    await db.kvSet('lastBriefing', b);
   } catch (err) {
-    out.innerHTML = `<div class="card"><h3>Impossible de lire ce PDF</h3><p class="muted">${esc(err.message)}</p></div>`;
+    out.innerHTML = `<div class="card"><h3>Préparation impossible</h3><p class="muted">${esc(err.message)}</p></div>`;
+    showError(err, 'préparation');
   }
   e.target.value = '';
 });
@@ -68,6 +90,7 @@ const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map(
 const docBtn = (kw) => (kw ? ` <button class="link" data-libsearch="${esc(kw)}">📖 ${esc(kw)}</button>` : '');
 
 function renderBriefing(b) {
+  if (b.version === 3) { $('#briefingOut').innerHTML = `<div class="ppv">${renderPrep(b, adName)}</div>`; return; }
   if (b.version !== 2) return;
   const L = b.legs;
   const prog = L.length ? table(['', ...L.map((l) => `${esc(l.flight)} ${esc(l.dep)} → ${esc(l.dest)}`)], [
@@ -143,29 +166,47 @@ document.addEventListener('click', (e) => {
   document.querySelector('nav button[data-tab=library]').click();
   const s = $('#libSearch'); s.value = t.dataset.libsearch; s.dispatchEvent(new Event('input'));
 });
-db.kvGet('lastBriefing').then((b) => b && renderBriefing(b));
+db.kvGet('lastBriefing').then((b) => b && renderBriefing(b)).catch((err) => showError(err, 'dernier briefing'));
 
 // --- Bibliothèque ---------------------------------------------------------
-async function refreshLibrary() {
-  const docs = await db.listDocs('library');
-  $('#libList').innerHTML = docs.map((d) => `
-    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${d.pages} p. · ${fmtSize(d.size)}</div></div>
-      <button data-open="${d.id}">Ouvrir</button><button class="del" data-del="${d.id}">Suppr.</button></li>`).join('')
-    || '<li class="muted">Aucun document. Ajoute tes manuels et cartes MRC ci-dessus.</li>';
+const FOLDERS = ['AOI', 'MRC', 'AFC', 'MANEX', 'Autres'];
+let currentFolder = localStorage.getItem('libFolder') || 'Tous';
+function renderFolders(docs) {
+  const count = (f) => docs.filter((d) => (f === 'Tous' ? true : (d.folder || 'Autres') === f)).length;
+  $('#libFolders').innerHTML = ['Tous', ...FOLDERS].map((f) => `<button data-folder="${f}" class="${f === currentFolder ? 'active' : ''}">${f} <small>${count(f)}</small></button>`).join('');
+  $('#libTarget').textContent = currentFolder === 'Tous' ? 'Autres' : currentFolder;
 }
+async function refreshLibrary() {
+  const all = await db.listDocs('library');
+  renderFolders(all);
+  const docs = all.filter((d) => currentFolder === 'Tous' || (d.folder || 'Autres') === currentFolder);
+  $('#libList').innerHTML = docs.map((d) => `
+    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(d.folder || 'Autres')} · ${d.pages} p. · ${fmtSize(d.size)}</div></div>
+      <button data-open="${d.id}">Ouvrir</button><button class="del" data-del="${d.id}">Suppr.</button></li>`).join('')
+    || `<li class="muted">Aucun document${currentFolder === 'Tous' ? '' : ' dans ' + currentFolder}. Choisis un dossier puis ajoute tes PDF.</li>`;
+}
+document.addEventListener('click', (e) => {
+  const f = e.target.closest('[data-folder]');
+  if (!f) return;
+  currentFolder = f.dataset.folder;
+  localStorage.setItem('libFolder', currentFolder);
+  refreshLibrary();
+});
 
 $('#libInput').addEventListener('change', async (e) => {
   const files = [...e.target.files];
+  const folder = currentFolder === 'Tous' ? 'Autres' : currentFolder;
   for (const [i, file] of files.entries()) {
     const label = `(${i + 1}/${files.length}) ${file.name}`;
     try {
       const pages = await pdfToText(file, (n, t) => { $('#libStatus').textContent = `Indexation ${label} : page ${n}/${t}`; });
-      await db.addDoc({ id: crypto.randomUUID(), kind: 'library', name: file.name, size: file.size, pages: pages.length, added: Date.now() }, file, pages);
+      const id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(16).slice(2);
+      await db.addDoc({ id, kind: 'library', folder, name: file.name, size: file.size, pages: pages.length, added: Date.now() }, file, pages);
     } catch (err) {
       $('#libStatus').textContent = `Échec sur ${file.name} : ${err.message}`;
     }
   }
-  $('#libStatus').textContent = files.length ? `${files.length} document(s) ajouté(s).` : '';
+  $('#libStatus').textContent = files.length ? `${files.length} document(s) ajouté(s) dans ${folder}.` : '';
   e.target.value = '';
   navigator.storage?.persist?.();
   refreshLibrary();

@@ -2,8 +2,8 @@
 
 Application web de préparation de vol **hors ligne** pour iPhone et iPad.
 
-- **Briefing** : importer le dossier de vol (PDF). L'appli en extrait les aérodromes, METAR, TAF, NOTAM et les points d'attention.
-- **Bibliothèque** : stocker les manuels et les cartes (MRC…) dans l'appli, avec recherche plein texte, consultable sans réseau.
+- **Briefing** : importer un ou deux dossiers AvioBook (aller + retour). L'appli sort une préparation au format des briefings PPV : mission, PAX, technique, NOTAM, météo au créneau utile, fuel proposé, FMS, TEM.
+- **Bibliothèque** : dossiers AOI, MRC, AFC, MANEX et Autres pour stocker manuels et cartes dans l'appli, avec recherche plein texte, consultable sans réseau.
 - Tout est lu et stocké **sur l'appareil**. Aucun dossier de vol ni document de la compagnie n'est envoyé sur Internet ou sur GitHub.
 
 ## Installation sur iPhone / iPad

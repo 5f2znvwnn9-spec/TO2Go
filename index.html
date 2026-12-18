@@ -26,19 +26,22 @@
   </nav>
 
   <main>
+    <div id="errors" class="card err" hidden></div>
     <section id="briefing" class="tab active">
       <label class="drop">
-        <input type="file" id="dossierInput" accept="application/pdf" hidden>
-        <strong>Importer le dossier de vol (PDF)</strong>
+        <input type="file" id="dossierInput" accept="application/pdf" multiple hidden>
+        <strong>Importer le ou les dossiers de vol (PDF)</strong>
+        <small>Aller + retour : sélectionne les deux dossiers AvioBook ensemble.</small>
         <small>Le fichier est lu sur l'appareil. Rien n'est envoyé sur Internet.</small>
       </label>
       <div id="briefingOut"></div>
     </section>
 
     <section id="library" class="tab">
+      <div id="libFolders" class="chips"></div>
       <label class="drop">
         <input type="file" id="libInput" accept="application/pdf" multiple hidden>
-        <strong>Ajouter des manuels ou des cartes (PDF)</strong>
+        <strong>Ajouter des PDF dans <span id="libTarget">Autres</span></strong>
         <small>Stockés dans l'appli, consultables hors ligne.</small>
       </label>
       <input type="search" id="libSearch" placeholder="Rechercher dans la bibliothèque…">
