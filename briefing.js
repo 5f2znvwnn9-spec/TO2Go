@@ -4,7 +4,7 @@
 // Tout est calculé sur l'appareil, par heuristiques. Les formats exacts de l'OFP
 // AvioBook sont à calibrer sur de vrais dossiers.
 
-import * as AB from './aviobook.js?v=0.11.10';
+import * as AB from './aviobook.js?v=0.11.11';
 
 const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
 const ICAO_RE = '(?:L[A-Z]{3}|E[A-Z]{3}|G[A-Z]{3}|D[A-Z]{3}|H[A-Z]{3}|O[A-Z]{3}|B[A-Z]{3})';

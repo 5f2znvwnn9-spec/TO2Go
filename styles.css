@@ -398,3 +398,6 @@ body:has(#library.active) main, body:has(#fiches.active) main { max-width:none; 
 table.pt.sun { max-width:560px; width:100%; } table.pt.sun th, table.pt.sun td { text-align:center; } table.pt.sun td b { font-size:20px; }
 @media (max-width:600px) { table.pt.sun, table.pt.sun tbody, table.pt.sun tr, table.pt.sun td { display:revert; width:auto !important; } table.pt.sun thead { display:table-header-group; } table.pt.sun tr { display:table-row; } table.pt.sun td, table.pt.sun th { display:table-cell; } }
 @media (max-width:600px) { table.pt.sun td b { font-size:17px; } table.pt.sun td, table.pt.sun th { padding:4px 3px; } }
+table.pt.sun2 td { vertical-align:top; } table.pt.sun2 td small { display:block; font-size:11px; color:#667; } table.pt.sun2 td b { font-size:20px; }
+.sunnow { margin:4px 2px; font-size:14px; }
+@media (max-width:600px) { table.pt.sun2 tr { display:grid !important; grid-template-columns:1fr 1fr 1fr; } table.pt.sun2 td.lab { grid-column:1 / -1; } table.pt.sun2 td b { font-size:18px; } }

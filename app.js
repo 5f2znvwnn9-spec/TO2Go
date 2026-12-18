@@ -1,18 +1,18 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.10';
-import * as thumbs from './thumbs.js?v=0.11.10';
-import * as db from './db.js?v=0.11.10';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.10';
-import { isAvioBook } from './aviobook.js?v=0.11.10';
-import { buildPreparation } from './prep.js?v=0.11.10';
-import { renderPrep } from './render.js?v=0.11.10';
-import { openInflight } from './inflight.js?v=0.11.10';
-import * as drive from './drive.js?v=0.11.10';
-import * as sync from './sync.js?v=0.11.10';
-import { openViewer } from './viewer.js?v=0.11.10';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.11';
+import * as thumbs from './thumbs.js?v=0.11.11';
+import * as db from './db.js?v=0.11.11';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.11';
+import { isAvioBook } from './aviobook.js?v=0.11.11';
+import { buildPreparation } from './prep.js?v=0.11.11';
+import { renderPrep } from './render.js?v=0.11.11';
+import { openInflight } from './inflight.js?v=0.11.11';
+import * as drive from './drive.js?v=0.11.11';
+import * as sync from './sync.js?v=0.11.11';
+import { openViewer } from './viewer.js?v=0.11.11';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.11.10';
+export const APP_VERSION = '0.11.11';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);

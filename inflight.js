@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.10';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.10';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.11';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.11';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.11.10';
+import { rwyPlan } from './rwy.js?v=0.11.11';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -252,17 +252,36 @@ function drawDynamic(P) {
   L.marker([plat, plon], { zIndexOffset: 2000, interactive: false, icon: L.divIcon({ className: 'plane', html: svg, iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(layers.plane);
   nightOverlay(P, now);
 
-  const dep = data.ap[leg.dep], dest = data.ap[leg.dest];
-  const cd = dep && crossings(dep[0], dep[1], t0), ca = dest && crossings(dest[0], dest[1], t0 + total * MIN);
-  // Soleil : lever et coucher seulement, au départ, à l'arrivée et au dégagement.
-  const alt = leg.altn && data.ap[leg.altn];
-  const cx = alt && crossings(alt[0], alt[1], t0 + total * MIN);
-  const ads = [[leg.dep, cd], [leg.dest, ca], ...(cx ? [[leg.altn, cx]] : [])];
+  // Soleil vu de l'avion : position + niveau à chaque minute (sol avant le décollage et après l'atterrissage).
+  // Horizon abaissé par l'altitude (dip ≈ 1,76′ × √h m). Lever / coucher = bord supérieur à l'horizon apparent (−0,833°).
+  // Premières lueurs / jour / nuit noire : règle pilote ± 30 min au-delà de 30° de latitude, ± 15 min en dessous.
+  const sunAt = (m) => {
+    const mm = Math.max(0, Math.min(total, m));
+    const [la, lo] = posAt(leg, times, mm);
+    const fl = m <= 0 || m >= total ? 0 : flAt(leg, times, m);
+    const dip = 1.76 / 60 * Math.sqrt(fl * 30.48);
+    return { la, fl, e: altitude(la, lo, t0 + m * MIN) + dip };
+  };
+  const H0 = -0.833, rises = [], sets = [];
+  let pv = sunAt(-480);
+  for (let m = -479; m <= total + 480; m++) {
+    const cur = sunAt(m);
+    if (pv.e < H0 && cur.e >= H0) rises.push({ m, ...cur });
+    if (pv.e >= H0 && cur.e < H0) sets.push({ m, ...cur });
+    pv = cur;
+  }
+  const near = (a) => a.sort((x, y) => Math.max(0, -x.m, x.m - total) - Math.max(0, -y.m, y.m - total))[0];
+  const where = (ev) => (ev.m <= 0 ? `au sol ${leg.dep}` : ev.m >= total ? `au sol ${leg.dest}` : `en vol FL${String(ev.fl).padStart(3, '0')}`);
+  const tw = (ev) => (Math.abs(ev.la) >= 30 ? 30 : 15);
+  const r = near(rises), st = near(sets);
+  const T = (m) => `<b>${Z(t0 + m * MIN)}</b>`;
+  const sNow = sunAt(P.offset);
   P.el.querySelector('.if-info').innerHTML = `
-    <table class="pt sun"><thead><tr><th></th>${ads.map(([a]) => `<th>${esc(a)}</th>`).join('')}</tr></thead><tbody>
-      <tr><td class="lab"><b>☀︎ Lever</b></td>${ads.map(([, c]) => `<td><b>${Z(c?.rise)}</b></td>`).join('')}</tr>
-      <tr><td class="lab"><b>☾ Coucher</b></td>${ads.map(([, c]) => `<td><b>${Z(c?.set)}</b></td>`).join('')}</tr>
-    </tbody></table>`;
+    <table class="pt sun2"><tbody>
+      <tr><td class="lab"><b>☀︎ Lever</b></td>${r ? `<td><small>Premières lueurs</small>${T(r.m - tw(r))}</td><td><small>Soleil visible</small>${T(r.m)}<small>${where(r)}</small></td><td><small>Jour</small>${T(r.m + tw(r))}</td>` : '<td colspan="3">pas de lever autour du vol</td>'}</tr>
+      <tr><td class="lab"><b>☾ Coucher</b></td>${st ? `<td><small>Disque disparaît</small>${T(st.m)}<small>${where(st)}</small></td><td><small>Nuit noire</small>${T(st.m + tw(st))}</td><td></td>` : '<td colspan="3">pas de coucher autour du vol</td>'}</tr>
+    </tbody></table>
+    <p class="sunnow">Au curseur, ${Z(t0 + P.offset * MIN)}${sNow.fl ? ` · FL${String(sNow.fl).padStart(3, '0')}` : ''} : soleil <b>${sNow.e >= 0 ? '+' : '−'}${Math.abs(sNow.e).toFixed(1)}°</b> ${sNow.e >= H0 ? "au-dessus de l'horizon" : "sous l'horizon"}</p>`;
   syncCtl(P);
 }
 
