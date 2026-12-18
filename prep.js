@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.11.11';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.11';
-import { abeam } from './airports.js?v=0.11.11';
-import { rwyPlan } from './rwy.js?v=0.11.11';
+import * as AB from './aviobook.js?v=0.11.13';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.13';
+import { abeam } from './airports.js?v=0.11.13';
+import { rwyPlan } from './rwy.js?v=0.11.13';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -333,7 +333,7 @@ function buildTem(legs, wxByLeg, notams) {
       const hz = dest.hz;
       const lvl = hz.has('ts') || hz.has('fg') || hz.has('vis') ? 'élevé' : (becmg || proc.length || hz.size) ? 'modéré' : 'faible';
       const why = [`arrivée ${fmtZ(eta)}${becmg ? ` dans le BECMG ${tafTime(becmg.from)}/${tafTime(becmg.to)} qui fait passer le vent de ${baseWind || '?'} à ${becmg.wx.find((x) => /KT$/.test(x))}` : ''}`];
-      why.push(`TAF ${dest.tafWin || 'non trouvé'}`);
+      if (dest.tafWin) why.push(`TAF ${dest.tafWin}`);
       if (proc.length) why.push(proc.slice(0, 2).map((n) => `${nl(n, 100)} (${n.id})`).join(' ; '));
       add(lvl, `Approche ${city(leg.dest)}${becmg ? ', vent qui tourne' : ''}`, why.join('. ') + '.',
         `Prévoir la RWY ${leg.arrRwy || '?'}${leg.star ? ' via ' + leg.star : ''} et revérifier le vent à l'approche. Minima : IAC du jour.`);
@@ -346,7 +346,7 @@ function buildTem(legs, wxByLeg, notams) {
     if (altn || era) {
       const bad = [altn, era].filter((x) => x && x.hz.size);
       add(bad.length ? 'modéré' : 'faible', 'Dégagements',
-        [altn && `ALTN ${altn.ad} : ${altn.plain || altn.tafWin || 'TAF non trouvé'}`, era && `ERA ${era.ad} : ${era.plain || era.tafWin || 'TAF non trouvé'}`].filter(Boolean).join(' ; ') + '.',
+        [altn && (altn.plain || altn.tafWin) && `ALTN ${altn.ad} : ${altn.plain || altn.tafWin}`, era && (era.plain || era.tafWin) && `ERA ${era.ad} : ${era.plain || era.tafWin}`].filter(Boolean).join(' ; ') + '.',
         bad.length ? 'Météo dégradée au dégagement : en choisir un autre ou ajouter du carburant.' : `Aucune action particulière ; la réserve couvre l'ALTN (${leg.fuel?.altn?.toLocaleString('fr-FR') ?? '?'} kg)${era ? ` et l'ERA est prévue dans la contingence (${leg.fuel?.cont ?? '?'} kg)` : ''}.`);
     }
     // OptiClimb à annoncer
@@ -365,27 +365,43 @@ function buildTem(legs, wxByLeg, notams) {
   return tem.sort((a, b) => LVL[a.level] - LVL[b.level]);
 }
 
-// ---------------------------------------------------------------- carburant (Manex A 08-01-07)
-function fuelChoice(leg, W) {
+// ---------------------------------------------------------------- carburant : choix sous l'angle des menaces (TEM)
+// Chaque menace identifiée a un effet carburant chiffré à partir de l'OFP :
+// attente = consommation de la réserve finale (FINAL / 30 min), roulage = TAXI de l'OFP, LVP = Manex A 08-01-07 ligne 1 (+300 kg).
+function fuelChoice(leg, W, notams = {}) {
   const f = leg.fuel || {};
   const mini = f.tof ?? null;
-  if (!mini) return { mini: null, proposed: null, lines: ['Plan TOF non trouvé dans l\'OFP.'] };
-  const lines = [];
-  let add = 0;
-  const dep = W?.dep;
-  const lowTok = dep ? dep.groups.flatMap((g) => g.wx).filter((x) => (/^\d{4}$/.test(x) && +x <= 2000) || (/^(BKN|OVC|VV)(\d{3})$/.test(x) && +x.slice(-3) <= 4)) : [];
-  if (lowTok.length) { add += 300; lines.push(`= plan TOF ${mini.toLocaleString('fr-FR')} + 300 kg (Manex A 08-01-07, ligne 1 « retard au départ dû aux LVP », A320).`, `Choix à faire : ajouter ou non les 300 kg. Le TAF départ descend à ${uniq(lowTok).join(' ')} vers l'ETOT${f.addnl ? '' : ' ; l\'OFP n\'ajoute rien (ADDNL 0)'}.`); }
-  else lines.push(`= plan TOF OFP, sans ajout (block ${f.block?.toLocaleString('fr-FR') ?? '?'} avec taxi ${f.taxi ?? '?'}).`);
-  const dest = W?.dest;
-  if (dest && (dest.hz.has('ts') || dest.hz.has('fg') || dest.hz.has('vis'))) lines.push(`Destination dégradée (${[...dest.hz.values()].join(', ').toLowerCase()}) : voir la matrice Manex A 08-01-07 pour l'attente à ajouter.`);
-  else if (!lowTok.length) lines.push('Aucune ligne de la matrice ne s\'applique : pas de LVP ni de dégivrage au départ, pas de CB/TS à destination. À revoir sur l\'OFP final et la météo du jour.');
-  const reason = [lowTok.length ? `LVP possibles au départ (TAF ${uniq(lowTok).join(' ')} vers l'ETOT) : Manex A 08-01-07 ligne 1, retard au départ dû aux LVP, +300 kg` : 'Carburant OFP suffisant : aucune ligne de la matrice Manex A 08-01-07 ne s\'applique (pas de LVP ni de dégivrage au départ, pas de CB/TS à destination)',
-    dest && (dest.hz.has('ts') || dest.hz.has('fg') || dest.hz.has('vis')) ? `destination dégradée (${[...dest.hz.values()].join(', ').toLowerCase()}) : attente à ajouter selon la matrice` : null].filter(Boolean).join(' ; ') + '.';
-  return { mini, proposed: mini + add, add, lines, reason, block: f.block ?? null, taxi: f.taxi ?? null };
+  if (!mini) return { mini: null, proposed: null, threats: [], lines: ['Plan TOF non trouvé dans l\'OFP.'] };
+  const perMin = f.final ? f.final / 30 : 70; // kg/min en attente (réserve finale = 30 min)
+  const kgMin = (m) => Math.round(perMin * m / 10) * 10;
+  const threats = [];
+  const T = (level, title, why, kg = 0) => threats.push({ level, title, why, kg });
+  const dep = W?.dep, dest = W?.dest, altn = W?.altn;
+  const toks = (w) => (w?.groups || []).flatMap((g) => g.wx);
+  const lowTok = toks(dep).filter((x) => (/^\d{4}$/.test(x) && +x <= 2000) || (/^(BKN|OVC|VV)(\d{3})$/.test(x) && +x.slice(-3) <= 4));
+  if (lowTok.length) T('élevé', `LVP possibles au départ ${leg.dep}`, `TAF ${uniq(lowTok).join(' ')} vers l'ETOT : attente au sol et roulage LVP (Manex A 08-01-07, ligne 1).`, 300);
+  const wet = toks(dep).some((x) => /^(?:\+|-)?(?:FZ|SH)?(RA|DZ|SN|SG|PL|FG|BR)$/.test(x));
+  if (dep?.temp != null && dep.temp <= 3 && wet) T('modéré', `Dégivrage possible à ${leg.dep}`, `OAT ${dep.temp} °C avec précipitations ou brume : roulage et attente au dégivrage plus longs.`, f.taxi || 200);
+  const hz = dest?.hz || new Map();
+  const destBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => hz.has(k));
+  if (hz.has('ts')) T('élevé', `Orages / CB à l'arrivée ${leg.dest}`, 'Contournements et attente possibles dans la fenêtre d\'arrivée (TAF).', kgMin(15));
+  else if (destBad.length) T('élevé', `Arrivée dégradée à ${leg.dest} (${destBad.map((k) => hz.get(k).toLowerCase()).join(', ')})`, 'LVP ou attente probables à l\'ETA : prévoir 15 min d\'attente.', kgMin(15));
+  else if (hz.has('gust')) T('modéré', `Rafales à l'arrivée ${leg.dest}`, 'Approche plus exigeante, remise de gaz possible : prévoir 5 min.', kgMin(5));
+  const altBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => altn?.hz?.has(k));
+  if (altBad.length) T(destBad.length ? 'élevé' : 'modéré', `Dégagement ${leg.altn} lui aussi dégradé (${altBad.map((k) => altn.hz.get(k).toLowerCase()).join(', ')})`, destBad.length ? 'Même masse d\'air que la destination : envisager un dégagement plus éloigné et le carburant qui va avec (nouvel OFP).' : 'Vérifier les minima de planification du dégagement.', 0);
+  const eta = leg.eta ?? leg.sta;
+  const rwyN = (notams[leg.dest]?.list || []).filter((n) => /RWY[^·]*ferm|approches TEMPO|ILS[^·]*(hors service|U\/S|indispon)/i.test(n.line?.txt || n.fr || '') && (!eta || activeAt(n, eta - H, eta + H)));
+  if (rwyN.length) T('modéré', `Configuration réduite à ${leg.dest}`, `${uniq(rwyN.map((n) => (n.line?.txt || n.fr).replace(/\*\*/g, '').split(' · ')[0])).slice(0, 2).join(' ; ')} : guidage radar et trajectoire plus longs, prévoir 5 min.`, kgMin(5));
+  if (leg.turnMin != null && leg.turnMin <= 40) T('faible', `Escale courte à ${leg.dest} (${leg.turnMin} min)`, 'Le carburant du retour se décide avant le départ : avoir le chiffre en tête dès l\'arrivée.', 0);
+  if (f.tankering) T('faible', 'Tankering prévu par l\'OFP', `${f.tankering} kg déjà inclus dans l'OFP.`, 0);
+  threats.sort((a, b) => LVL[a.level] - LVL[b.level]);
+  const add = Math.ceil(threats.reduce((a, t) => a + t.kg, 0) / 50) * 50;
+  const reason = threats.length ? threats.filter((t) => t.kg).map((t) => `${t.title} +${t.kg} kg`).join(' ; ') || 'Menaces sans effet carburant direct' : 'Aucune menace carburant identifiée : carburant OFP suffisant';
+  return { mini, proposed: mini + add, add, threats, reason, lines: [], block: f.block ?? null, taxi: f.taxi ?? null };
 }
 
 // ---------------------------------------------------------------- terrains en route
-function enroute(leg) {
+function enroute(leg, tafs = {}) {
   const pts = leg.nav?.pts || [];
   if (pts.length < 2) return { rows: [], dropped: [] };
   const known = Object.fromEntries(pts.filter((p) => /^[A-Z]{4}$/.test(p.id)).map((p) => [p.id, p]));
@@ -400,7 +416,10 @@ function enroute(leg) {
     const base = leg.etot ?? leg.std;
     let pass = ab?.min != null ? base + ab.min * MIN : null;
     if (w.role === 'Dégagement') pass = (leg.eta ?? leg.sta) + (leg.fuel?.altnTime ? (+leg.fuel.altnTime.slice(0, 2) * 60 + +leg.fuel.altnTime.slice(2)) * MIN : 0);
-    const groups = w.taf && pass ? tafWindow(w.taf, monthMin(pass - 0.5 * H), monthMin(pass + 0.5 * H)) : [];
+    // TAF : seulement le morceau utile, passage ± 1 h (ERA : passage au travers, sinon milieu du vol).
+    const taf = w.taf || tafs[w.ad]?.taf || null;
+    const tw = pass ?? (base + (leg.trip ? (+leg.trip.replace(':', '').slice(0, 2) * 60 + +leg.trip.replace(':', '').slice(2)) * MIN / 2 : 0));
+    const groups = taf && tw ? tafWindow(taf, monthMin(tw - H), monthMin(tw + H)) : [];
     rows.push({
       ad: w.ad, name: CITY[w.ad] || w.name, role: w.role === 'Dégagement' ? 'ALTN' : w.role === 'Dégagement en route' ? 'ERA' : null,
       pass: w.role === 'Dégagement en route' ? null : pass, eraWin: w.role === 'Dégagement en route' ? leg.eraWin : null, distNm: ab?.distNm ?? null,
@@ -481,7 +500,7 @@ export function buildPreparation(dossiers, opts = {}) {
   const tem = buildTem(all, wxByLeg, notams);
   const fuel = Object.fromEntries(all.map((l) => [l.flight, l.partial
     ? { mini: null, proposed: null, lines: [`OFP du ${l.flight} non chargé : bloc prévu ${l.fuel?.block ? l.fuel.block.toLocaleString('fr-FR') + ' kg' : 'non trouvé'} (dossier aller). Charger son dossier pour le calcul.`] }
-    : fuelChoice(l, wxByLeg[l.flight])]));
+    : fuelChoice(l, wxByLeg[l.flight], notams)]));
 
   // Fiche escale
   const ads = uniq(all.flatMap((l) => [l.dep, l.dest]));
@@ -490,7 +509,7 @@ export function buildPreparation(dossiers, opts = {}) {
   const cityWords = (ad) => uniq([CITY[ad], legs[0].names?.[ad]?.name?.split(/[ /(]/)[0]].filter(Boolean).map((x) => x.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
   const notices = Object.fromEntries(ads.map((ad) => [ad, uniq(legs.flatMap((l) => l.messages)).filter((m) => cityWords(ad).some((w) => m.title.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(w)))]));
 
-  const enr = Object.fromEntries(legs.map((l) => [l.flight, enroute(l)]));
+  const enr = Object.fromEntries(legs.map((l) => [l.flight, enroute(l, tafs)]));
   const linesOf = (ad) => (notams[ad]?.list || []).map((n) => n.line.txt);
   const plan = (ad, ofpRwy, wxText, cat) => rwyPlan(ad, { ofpRwy, wxText, cat, lines: linesOf(ad), ap: opts.ap });
   for (const v of Object.values(wxByLeg)) for (const x of Object.values(v)) if (x) x.plan = plan(x.ad, x.rwy, x.tafWin || x.metar, x.cat || []);

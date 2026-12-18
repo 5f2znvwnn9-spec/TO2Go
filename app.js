@@ -1,18 +1,18 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.11';
-import * as thumbs from './thumbs.js?v=0.11.11';
-import * as db from './db.js?v=0.11.11';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.11';
-import { isAvioBook } from './aviobook.js?v=0.11.11';
-import { buildPreparation } from './prep.js?v=0.11.11';
-import { renderPrep } from './render.js?v=0.11.11';
-import { openInflight } from './inflight.js?v=0.11.11';
-import * as drive from './drive.js?v=0.11.11';
-import * as sync from './sync.js?v=0.11.11';
-import { openViewer } from './viewer.js?v=0.11.11';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.13';
+import * as thumbs from './thumbs.js?v=0.11.13';
+import * as db from './db.js?v=0.11.13';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.13';
+import { isAvioBook } from './aviobook.js?v=0.11.13';
+import { buildPreparation } from './prep.js?v=0.11.13';
+import { renderPrep } from './render.js?v=0.11.13';
+import { openInflight } from './inflight.js?v=0.11.13';
+import * as drive from './drive.js?v=0.11.13';
+import * as sync from './sync.js?v=0.11.13';
+import { openViewer } from './viewer.js?v=0.11.13';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.11.11';
+export const APP_VERSION = '0.11.13';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -331,7 +331,7 @@ async function fillAoi() {
     const hits = mine.some((x) => x.type === 'AOI') ? [] : (await db.search(ad, { limit: 200 })).filter((h) => folderOf(h.doc) === 'AOI').slice(0, 3);
     box.innerHTML = (mine.length ? `<div>${adDocButtons(mine)}</div>` : '')
       + (hits.length ? hits.map((h) => `<div class="hit"><small><b>${esc(h.doc.name)}</b> p. ${h.page}</small><br>…${esc(h.snippet.replace(/\s+/g, ' '))}…</div>`).join('') : '')
-      + (!mine.length && !hits.length ? `<span class="nf">non trouvé</span> <small class="muted">: aucune carte « ${esc(ad)} AOI » ou « ${esc(ad)} MRC » dans la Bibliothèque.</small>` : '');
+      + '';
   }
 }
 
@@ -654,7 +654,7 @@ function lastSyncText() {
   } catch { return ''; }
 }
 syncState(lastSyncText());
-async function runSync({ interactive = false } = {}) {
+async function runSync({ interactive = false, only } = {}) {
   if (sync.isRunning()) return;
   if (!navigator.onLine) { if (interactive) syncState('Pas de réseau : la synchro se fera au retour du réseau. Tout ce qui est déjà sur l\'appareil reste consultable.'); return; }
   if (!drive.clientId()) { if (interactive) syncState('Renseigne l\'ID client Google dans Réglages pour activer la synchro.'); return; }
@@ -662,7 +662,7 @@ async function runSync({ interactive = false } = {}) {
     if (!drive.isConnected()) { if (!interactive) return; await drive.connect(); }
     document.querySelectorAll('.sync-now').forEach((b) => { b.disabled = true; });
     const rep = await sync.syncAll({
-      pdfToText,
+      pdfToText, ...(only ? { only } : {}),
       onStep: (t) => syncState('Synchro : ' + t),
       confirmBig: async (bytes, n) => !interactive ? false : confirm(`Première synchronisation : ${n} fichiers, ${fmtSize(bytes)} à télécharger. Continuer ?`),
     });
@@ -672,7 +672,8 @@ async function runSync({ interactive = false } = {}) {
   } catch (err) { syncState('Synchro : ' + err.message); }
   finally { document.querySelectorAll('.sync-now').forEach((b) => { b.disabled = false; }); }
 }
-document.addEventListener('click', (e) => { if (e.target.closest('.sync-now')) runSync({ interactive: true }); });
+// data-only="mrc" / "library" / "fiche" : une seule partie ; sans attribut : tout.
+document.addEventListener('click', (e) => { const b = e.target.closest('.sync-now'); if (b) runSync({ interactive: true, only: b.dataset.only ? b.dataset.only.split(',') : undefined }); });
 const autoSync = () => { if (localStorage.getItem('syncAuto') !== '0') runSync(); };
 window.addEventListener('online', autoSync);
 setTimeout(autoSync, 4000);
