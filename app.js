@@ -1,14 +1,14 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.0';
-import * as db from './db.js?v=0.9.0';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.0';
-import { isAvioBook } from './aviobook.js?v=0.9.0';
-import { buildPreparation } from './prep.js?v=0.9.0';
-import { renderPrep } from './render.js?v=0.9.0';
-import { openInflight } from './inflight.js?v=0.9.0';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.2';
+import * as db from './db.js?v=0.9.2';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.2';
+import { isAvioBook } from './aviobook.js?v=0.9.2';
+import { buildPreparation } from './prep.js?v=0.9.2';
+import { renderPrep } from './render.js?v=0.9.2';
+import { openInflight } from './inflight.js?v=0.9.2';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.0';
+export const APP_VERSION = '0.9.2';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -27,11 +27,27 @@ const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + ' Go' : b > 1e6 ? (b / 
 
 // --- Hors ligne -----------------------------------------------------------
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then((r) => {
-    
-    r.active?.postMessage('version');
-  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update().catch(() => {}));
 }
+
+// Mise à jour automatique : à chaque ouverture avec du réseau, on compare la version en ligne.
+// Si elle a changé, on vide le cache du code (jamais la Bibliothèque ni la carte) et on recharge une fois.
+async function autoUpdate() {
+  if (!navigator.onLine) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const { version } = await r.json();
+    if (!version || version === APP_VERSION) { sessionStorage.removeItem('updTried'); return; }
+    if (sessionStorage.getItem('updTried') === version) return; // une seule tentative par version
+    sessionStorage.setItem('updTried', version);
+    for (const reg of (await navigator.serviceWorker?.getRegistrations?.()) || []) await reg.unregister();
+    for (const k of (await caches?.keys?.()) || []) if (k !== 'to2go-tiles') await caches.delete(k);
+    location.replace(location.pathname + '?v=' + version);
+  } catch { /* hors ligne ou réseau lent : on garde la version en cache */ }
+}
+autoUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoUpdate(); });
 function netStatus() {
   const on = navigator.onLine;
   $('#net').textContent = on ? 'En ligne' : 'Hors ligne';
@@ -73,15 +89,22 @@ const legLabel = (d) => {
 };
 function renderLoaded() {
   const box = $('#loadedOut');
-  if (!loaded.length) { box.innerHTML = ''; return; }
-  box.innerHTML = `<div class="card loaded"><h3>Dossiers chargés</h3><ul class="list">${loaded.map((d, i) => `<li><div class="grow"><b>${esc(legLabel(d))}</b><div class="sub">${esc(d.fileName)} · ${d.pages.length} p.</div></div><button data-unload="${i}">Retirer</button></li>`).join('')}</ul>
-    <button id="analyseBtn" class="primary">Analyser${loaded.length > 1 ? ` les ${loaded.length} vols` : ' le vol'}</button>
-    <small class="muted">Ajoute le dossier retour avant d'analyser pour avoir le fuel et le FMS du retour.</small></div>`;
+  box.innerHTML = `<div class="actions">
+      <button id="analyseBtn" class="pastille go" ${loaded.length ? '' : 'disabled'}><span class="dot"></span>Analyser${loaded.length > 1 ? ` les ${loaded.length} vols` : ''}</button>
+      <button id="eraseBtn" class="pastille erase"><span class="dot"></span>Effacer</button>
+    </div>
+    ${loaded.length ? `<div class="card loaded"><h3>Dossiers chargés</h3><ul class="list">${loaded.map((d, i) => `<li><div class="grow"><b>${esc(legLabel(d))}</b><div class="sub">${esc(d.fileName)} · ${d.pages.length} p.</div></div><button data-unload="${i}">Retirer</button></li>`).join('')}</ul>
+    <small class="muted">Ajoute le dossier retour avant d'analyser pour avoir le fuel et le FMS du retour.</small></div>` : '<p class="muted">Aucun dossier chargé.</p>'}`;
 }
 $('#loadedOut').addEventListener('click', async (e) => {
   const u = e.target.closest('[data-unload]');
   if (u) { loaded.splice(+u.dataset.unload, 1); await db.kvSet('loadedDossiers', loaded); renderLoaded(); return; }
   if (e.target.closest('#analyseBtn')) analyse();
+  if (e.target.closest('#eraseBtn')) {
+    if (!confirm('Effacer les dossiers chargés et la préparation affichée ? La Bibliothèque est conservée.')) return;
+    loaded = []; await db.kvSet('loadedDossiers', []); await db.kvSet('lastBriefing', null);
+    $('#briefingOut').innerHTML = ''; renderLoaded();
+  }
 });
 $('#dossierInput').addEventListener('change', async (e) => {
   const files = [...e.target.files];
