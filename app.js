@@ -1,16 +1,17 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.1';
-import * as db from './db.js?v=0.11.1';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.1';
-import { isAvioBook } from './aviobook.js?v=0.11.1';
-import { buildPreparation } from './prep.js?v=0.11.1';
-import { renderPrep } from './render.js?v=0.11.1';
-import { openInflight } from './inflight.js?v=0.11.1';
-import * as drive from './drive.js?v=0.11.1';
-import * as sync from './sync.js?v=0.11.1';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.2';
+import * as db from './db.js?v=0.11.2';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.2';
+import { isAvioBook } from './aviobook.js?v=0.11.2';
+import { buildPreparation } from './prep.js?v=0.11.2';
+import { renderPrep } from './render.js?v=0.11.2';
+import { openInflight } from './inflight.js?v=0.11.2';
+import * as drive from './drive.js?v=0.11.2';
+import * as sync from './sync.js?v=0.11.2';
+import { openViewer } from './viewer.js?v=0.11.2';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.11.1';
+export const APP_VERSION = '0.11.2';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -385,9 +386,8 @@ async function refreshDrive() {
 }
 async function driveFile(id) { return (await drive.listDocs()).find((d) => d.id === id); }
 async function openDrive(id) {
-  const w = window.open('', '_blank');
-  try { const blob = await drive.getBlob(await driveFile(id)); const u = URL.createObjectURL(blob); if (w) w.location = u; else window.open(u, '_blank'); }
-  catch (err) { if (w) w.close(); showError(err, 'Drive'); }
+  try { const f = await driveFile(id); const blob = await drive.getBlob(f); await openViewer(blob, /google-apps/.test(f.mimeType) ? f.name + '.pdf' : f.name); }
+  catch (err) { showError(err, 'Drive'); }
 }
 async function keepDrive(id) {
   const f = await driveFile(id);
@@ -474,16 +474,18 @@ async function adDocs() {
 }
 const adDocButtons = (list) => (list || []).map((x) => (x.gid ? `<button class="link" data-gopen="${esc(x.gid)}">☁ ${esc(x.type)}</button>` : `<button class="link" data-open="${x.id}">📄 ${esc(x.type)}</button>`)).join(' ');
 
+// Ouverture dans la visionneuse de l'appli (window.open est bloqué dans l'appli installée sur iPad).
 async function openDoc(id, page) {
   const blob = await db.getBlob(id);
-  const url = URL.createObjectURL(blob) + (page ? `#page=${page}` : '');
-  window.open(url, '_blank');
+  if (!blob) return showError(new Error('fichier absent de l\'appareil'), 'Ouvrir');
+  const meta = (await db.listDocs()).find((d) => d.id === id);
+  await openViewer(blob, meta?.name || 'Document', { page });
 }
 
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-open],[data-del]');
   if (!t) return;
-  if (t.dataset.open) openDoc(t.dataset.open, t.dataset.page);
+  if (t.dataset.open) openDoc(t.dataset.open, t.dataset.page).catch((err) => showError(err, 'Ouvrir'));
   if (t.dataset.del && confirm('Supprimer ce document de l\'appli ?')) { await db.deleteDoc(t.dataset.del); refreshLibrary(); }
 });
 
@@ -564,7 +566,7 @@ document.addEventListener('click', async (e) => {
   if (th) { ficheTheme = th.dataset.ftheme; localStorage.setItem('ficheThemeSel', ficheTheme); $('#ficheTheme').value = ficheTheme === 'Toutes' ? '' : ficheTheme; refreshFiches(); return; }
   const t = e.target.closest('[data-fopen],[data-fdel]');
   if (!t) return;
-  if (t.dataset.fopen) openFiche(t.dataset.fopen, t.dataset.page);
+  if (t.dataset.fopen) openFiche(t.dataset.fopen, t.dataset.page).catch((err) => showError(err, 'Ouvrir'));
   if (t.dataset.fdel && confirm('Supprimer cette fiche de l\'appli ?')) { await db.deleteDoc(t.dataset.fdel); refreshFiches(); }
 });
 async function openFiche(id, page) {
@@ -572,7 +574,7 @@ async function openFiche(id, page) {
   const meta = (await db.listDocs('fiche')).find((d) => d.id === id);
   // Les fichiers texte / Markdown s'ouvrent en texte brut lisible ; le reste avec son type d'origine.
   const typed = /\.(md|txt)$/i.test(meta?.name || '') ? new Blob([await blob.text()], { type: 'text/plain;charset=utf-8' }) : blob;
-  window.open(URL.createObjectURL(typed) + (page ? `#page=${page}` : ''), '_blank');
+  await openViewer(typed, meta?.name || 'Fiche', { page });
 }
 $('#ficheInput').addEventListener('change', async (e) => {
   const files = [...e.target.files];
