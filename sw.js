@@ -1,10 +1,10 @@
 // Service worker : réseau d'abord quand il y en a (mises à jour immédiates),
 // cache sinon (hors ligne). Changer VERSION à chaque mise à jour.
-const VERSION = 'to2go-v0.5.0';
+const VERSION = 'to2go-v0.7.0';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'db.js', 'briefing.js', 'aviobook.js', 'prep.js', 'render.js', 'manifest.webmanifest',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
-  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'mrc/index.html',
 ];
 
 self.addEventListener('install', (e) => {

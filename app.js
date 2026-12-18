@@ -1,13 +1,14 @@
-import * as pdfjs from './vendor/pdf.min.mjs';
-import * as db from './db.js';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js';
-import { isAvioBook } from './aviobook.js';
-import { buildPreparation } from './prep.js';
-import { renderPrep } from './render.js';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.7.0';
+import * as db from './db.js?v=0.7.0';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.7.0';
+import { isAvioBook } from './aviobook.js?v=0.7.0';
+import { buildPreparation } from './prep.js?v=0.7.0';
+import { renderPrep } from './render.js?v=0.7.0';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
+export const APP_VERSION = '0.7.0';
+pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -18,7 +19,7 @@ function showError(err, where = '') {
   box.hidden = false;
   box.insertAdjacentHTML('beforeend', `<p><b>Erreur${where ? ' (' + where + ')' : ''}</b> : ${String(err?.message || err).replace(/[<>&]/g, '')}<br><small>${String(err?.stack || '').split('\n').slice(0, 3).join(' · ').replace(/[<>&]/g, '')}</small></p>`);
 }
-addEventListener('error', (e) => showError(e.error || e.message, 'page'));
+addEventListener('error', (e) => showError(e.error || `${e.message} ${e.filename ? '(' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''}`, 'page'));
 addEventListener('unhandledrejection', (e) => showError(e.reason, 'promesse'));
 
 const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + ' Go' : b > 1e6 ? (b / 1e6).toFixed(1) + ' Mo' : Math.round(b / 1e3) + ' Ko');
@@ -26,7 +27,7 @@ const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + ' Go' : b > 1e6 ? (b / 
 // --- Hors ligne -----------------------------------------------------------
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then((r) => {
-    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.version) $('#ver').textContent = e.data.version; });
+    
     r.active?.postMessage('version');
   });
 }
@@ -43,6 +44,10 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   b.classList.add('active');
   $('#' + b.dataset.tab).classList.add('active');
   if (b.dataset.tab === 'settings') showStorage();
+  document.body.classList.toggle('mrcOn', b.dataset.tab === 'mrc');
+  const f = $('#mrcFrame');
+  if (b.dataset.tab === 'mrc' && !f.src) f.src = 'mrc/index.html?v=' + APP_VERSION;
+  if (b.dataset.tab === 'mrc') fitMrc();
 }));
 
 // --- Lecture PDF ----------------------------------------------------------
@@ -166,7 +171,7 @@ document.addEventListener('click', (e) => {
   document.querySelector('nav button[data-tab=library]').click();
   const s = $('#libSearch'); s.value = t.dataset.libsearch; s.dispatchEvent(new Event('input'));
 });
-db.kvGet('lastBriefing').then((b) => b && renderBriefing(b)).catch((err) => showError(err, 'dernier briefing'));
+db.kvGet('lastBriefing').then((b) => b && b.version === 3 && renderBriefing(b)).catch((err) => showError(err, 'dernier briefing'));
 
 // --- Bibliothèque ---------------------------------------------------------
 const FOLDERS = ['AOI', 'MRC', 'AFC', 'MANEX', 'Autres'];
@@ -250,3 +255,21 @@ async function showStorage() {
   $('#storageInfo').textContent = `Utilisé : ${fmtSize(usage)} sur ${fmtSize(quota)} disponibles. Stockage persistant : ${persisted ? 'oui' : 'non'}.`;
 }
 $('#persistBtn').addEventListener('click', async () => { await navigator.storage?.persist?.(); showStorage(); });
+
+// Version visible et remise à zéro (en cas de souci de mise à jour).
+document.querySelector('#ver').textContent = APP_VERSION;
+document.querySelector('#resetBtn')?.addEventListener('click', async () => {
+  if (!confirm('Recharger la dernière version de TO2Go ? Tes documents de la Bibliothèque sont conservés.')) return;
+  for (const r of (await navigator.serviceWorker?.getRegistrations?.()) || []) await r.unregister();
+  for (const k of (await caches?.keys?.()) || []) await caches.delete(k);
+  await db.kvSet('lastBriefing', null);
+  location.replace(location.pathname + '?r=' + Date.now());
+});
+
+// L'onglet MRC occupe toute la hauteur restante de l'écran.
+function fitMrc() {
+  const f = document.querySelector('#mrcFrame');
+  if (f && document.body.classList.contains('mrcOn')) f.style.height = Math.max(300, innerHeight - f.getBoundingClientRect().top) + 'px';
+}
+addEventListener('resize', fitMrc);
+addEventListener('orientationchange', () => setTimeout(fitMrc, 300));

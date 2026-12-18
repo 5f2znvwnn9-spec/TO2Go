@@ -1,5 +1,5 @@
 // Rendu du briefing au format PPV (en-tête vert, sections numérotées).
-import { fmtZ, fmtLT } from './prep.js';
+import { fmtZ, fmtLT } from './prep.js?v=0.7.0';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const dash = (v) => (v == null || v === '' ? '—' : esc(v));
