@@ -414,3 +414,17 @@ table.pt.sun2 td small.sw { font-size:11.5px; color:#334; margin-top:2px; }
 .ppv .fthr.yel { border-color:#f4c20d; }
 table.pt.sun2 td small.sw { font-size:14px; color:#123; font-weight:700; margin-top:2px; }
 table.pt.sun2 td small.sw i { font-style:normal; font-weight:500; color:#445; }
+/* v0.11.15 : bloc soleil dédié en tête de chaque vol, réglette heure de décollage */
+.if-sun { background:#fff8e6; border:2px solid #f4b400; border-radius:10px; padding:8px 12px; margin:6px 0 10px; }
+.if-sun .sun-top { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:15px; }
+.if-sun .sun-top label { font-size:15px; } .if-sun .sun-to-v { font-size:20px; }
+.if-sun .sun-to { width:100%; margin:6px 0; accent-color:#f4b400; height:28px; }
+.if-sun .sun-h { font-weight:900; font-size:17px; margin:8px 0 2px; color:#8a5a00; }
+.if-sun .sun-ev { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; padding:4px 0; border-bottom:1px solid #f1e2b8; }
+.if-sun .sun-k { min-width:140px; font-weight:700; color:#555; }
+.if-sun .sun-t { font-size:22px; font-weight:900; min-width:80px; }
+.if-sun .sun-w { font-size:17px; }
+.if-sun .sun-hint { font-size:15px; margin-top:4px; }
+.sun-mk { white-space:nowrap; } .sun-mk span { font-size:22px; color:#ffd400; text-shadow:0 0 3px #000; }
+.sun-mk b { color:#fff; font-size:12px; background:rgba(0,0,0,.55); padding:1px 4px; border-radius:4px; margin-left:2px; }
+@media (max-width:600px) { .if-sun .sun-k { min-width:0; width:100%; } }
