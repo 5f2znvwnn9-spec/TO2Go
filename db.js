@@ -1,0 +1,89 @@
+// Stockage local (IndexedDB) : dossiers de vol et bibliothèque de manuels.
+const DB_NAME = 'to2go';
+const DB_VERSION = 1;
+let dbp;
+
+function open() {
+  if (dbp) return dbp;
+  dbp = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      db.createObjectStore('docs', { keyPath: 'id' });        // métadonnées
+      db.createObjectStore('blobs');                           // id -> Blob du PDF
+      const pages = db.createObjectStore('pages', { keyPath: ['docId', 'n'] });
+      pages.createIndex('docId', 'docId');
+      db.createObjectStore('kv');                              // divers (dernier briefing…)
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbp;
+}
+
+const done = (tx) => new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
+const result = (req) => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+
+export async function addDoc(meta, blob, pageTexts) {
+  const db = await open();
+  const tx = db.transaction(['docs', 'blobs', 'pages'], 'readwrite');
+  tx.objectStore('docs').put(meta);
+  tx.objectStore('blobs').put(blob, meta.id);
+  const ps = tx.objectStore('pages');
+  pageTexts.forEach((text, i) => ps.put({ docId: meta.id, n: i + 1, text }));
+  await done(tx);
+}
+
+export async function listDocs(kind) {
+  const db = await open();
+  const all = await result(db.transaction('docs').objectStore('docs').getAll());
+  return all.filter((d) => !kind || d.kind === kind).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function getBlob(id) {
+  const db = await open();
+  return result(db.transaction('blobs').objectStore('blobs').get(id));
+}
+
+export async function deleteDoc(id) {
+  const db = await open();
+  const tx = db.transaction(['docs', 'blobs', 'pages'], 'readwrite');
+  tx.objectStore('docs').delete(id);
+  tx.objectStore('blobs').delete(id);
+  const idx = tx.objectStore('pages').index('docId');
+  idx.openKeyCursor(IDBKeyRange.only(id)).onsuccess = (e) => {
+    const c = e.target.result;
+    if (c) { tx.objectStore('pages').delete(c.primaryKey); c.continue(); }
+  };
+  await done(tx);
+}
+
+// Recherche plein texte simple (sans accents, insensible à la casse).
+export const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+export async function search(query, { limit = 50 } = {}) {
+  const q = norm(query.trim());
+  if (q.length < 2) return [];
+  const db = await open();
+  const docs = Object.fromEntries((await listDocs()).map((d) => [d.id, d]));
+  const out = [];
+  await new Promise((resolve, reject) => {
+    const req = db.transaction('pages').objectStore('pages').openCursor();
+    req.onsuccess = (e) => {
+      const c = e.target.result;
+      if (!c || out.length >= limit) return resolve();
+      const { docId, n, text } = c.value;
+      const doc = docs[docId];
+      if (doc && doc.kind === 'library') {
+        const i = norm(text).indexOf(q);
+        if (i >= 0) out.push({ doc, page: n, snippet: text.slice(Math.max(0, i - 60), i + q.length + 80), at: i - Math.max(0, i - 60), len: q.length });
+      }
+      c.continue();
+    };
+    req.onerror = () => reject(req.error);
+  });
+  return out;
+}
+
+export async function kvGet(k) { const db = await open(); return result(db.transaction('kv').objectStore('kv').get(k)); }
+export async function kvSet(k, v) { const db = await open(); const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); await done(tx); }

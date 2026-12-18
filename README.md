@@ -1,0 +1,33 @@
+# TO2Go
+
+Application web de préparation de vol **hors ligne** pour iPhone et iPad.
+
+- **Briefing** : importer le dossier de vol (PDF). L'appli en extrait les aérodromes, METAR, TAF, NOTAM et les points d'attention.
+- **Bibliothèque** : stocker les manuels et les cartes (MRC…) dans l'appli, avec recherche plein texte, consultable sans réseau.
+- Tout est lu et stocké **sur l'appareil**. Aucun dossier de vol ni document de la compagnie n'est envoyé sur Internet ou sur GitHub.
+
+## Installation sur iPhone / iPad
+
+1. Ouvrir l'adresse GitHub Pages de l'appli dans **Safari**.
+2. Bouton Partager → **Sur l'écran d'accueil**.
+3. Ouvrir TO2Go depuis l'icône une fois en ligne : l'appli est ensuite disponible hors ligne.
+
+Ne pas supprimer l'icône de l'écran d'accueil : cela effacerait aussi les documents stockés.
+
+## Développement
+
+Site statique, sans étape de build. Pour tester en local :
+
+```sh
+python3 -m http.server 8000
+```
+
+À chaque mise à jour, changer `VERSION` dans `sw.js` pour que les appareils téléchargent la nouvelle version.
+
+## Ne jamais committer
+
+Dossiers de vol, manuels, cartes ou tout document de la compagnie. Ils restent sur l'appareil.
+
+## Licences
+
+PDF.js (Mozilla, Apache 2.0) dans `vendor/`.

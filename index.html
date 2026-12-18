@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TO2Go</title>
+  <meta name="theme-color" content="#0e2a47">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="TO2Go">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>TO2Go</h1>
+    <span id="net" class="pill">…</span>
+  </header>
+
+  <nav>
+    <button data-tab="briefing" class="active">Briefing</button>
+    <button data-tab="library">Bibliothèque</button>
+    <button data-tab="settings">Réglages</button>
+  </nav>
+
+  <main>
+    <section id="briefing" class="tab active">
+      <label class="drop">
+        <input type="file" id="dossierInput" accept="application/pdf" hidden>
+        <strong>Importer le dossier de vol (PDF)</strong>
+        <small>Le fichier est lu sur l'appareil. Rien n'est envoyé sur Internet.</small>
+      </label>
+      <div id="briefingOut"></div>
+    </section>
+
+    <section id="library" class="tab">
+      <label class="drop">
+        <input type="file" id="libInput" accept="application/pdf" multiple hidden>
+        <strong>Ajouter des manuels ou des cartes (PDF)</strong>
+        <small>Stockés dans l'appli, consultables hors ligne.</small>
+      </label>
+      <input type="search" id="libSearch" placeholder="Rechercher dans la bibliothèque…">
+      <div id="libStatus" class="muted"></div>
+      <ul id="libList" class="list"></ul>
+      <ul id="libResults" class="list"></ul>
+    </section>
+
+    <section id="settings" class="tab">
+      <h2>Stockage</h2>
+      <p id="storageInfo" class="muted">…</p>
+      <button id="persistBtn">Demander un stockage persistant</button>
+      <h2>Version</h2>
+      <p class="muted">TO2Go <span id="ver"></span>. Les mises à jour s'installent automatiquement quand le réseau est disponible.</p>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
