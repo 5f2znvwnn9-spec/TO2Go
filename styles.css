@@ -271,3 +271,18 @@ p.small { font-size:12.5px; margin:4px 0 8px; }
 .if-chart .if-ctl .if-slider { flex:1; min-width:160px; }
 .syncbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 8px; font-size:13px; }
 label.chk { display:flex; gap:8px; align-items:center; margin:8px 0; }
+/* Visionneuse intégrée */
+body.vw-open { overflow:hidden; }
+.viewer { position:fixed; inset:0; z-index:5000; background:#525659; display:flex; flex-direction:column; }
+.vw-bar { display:flex; align-items:center; gap:6px; padding:calc(env(safe-area-inset-top) + 6px) 8px 6px; background:#1f2a24; color:#fff; }
+.vw-bar button { min-height:40px; min-width:44px; border-radius:8px; border:0; background:#2f4a3a; color:#fff; font-size:18px; }
+.vw-bar .vw-close { background:#c0392b; }
+.vw-name { flex:1; font-weight:700; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.vw-bar .vw-page { color:#cfd8d3; font-size:13px; }
+.vw-body { flex:1; overflow:auto; -webkit-overflow-scrolling:touch; padding:8px; padding-bottom:calc(env(safe-area-inset-bottom) + 8px); }
+.vw-pg { position:relative; margin:0 auto 10px; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.4); }
+.vw-pg canvas { width:100%; height:100%; display:block; }
+.vw-pn { position:absolute; right:6px; bottom:4px; font-size:11px; color:#888; }
+.vw-img { display:block; max-width:100%; margin:0 auto; background:#fff; }
+.vw-text { background:#fff; color:#111; padding:16px; white-space:pre-wrap; font-size:14px; margin:0; border-radius:6px; }
+.vw-wait { color:#fff; }

@@ -1,11 +1,11 @@
 // Service worker : réseau d'abord quand il y en a (mises à jour immédiates),
 // cache sinon (hors ligne). Changer VERSION à chaque mise à jour.
-const VERSION = 'to2go-v0.11.1';
+const VERSION = 'to2go-v0.11.2';
 const TILES = 'to2go-tiles'; // carte hors ligne : gardée d'une version à l'autre
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'db.js', 'briefing.js', 'aviobook.js', 'prep.js', 'render.js', 'airports.js', 'manifest.webmanifest',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
-  'inflight.js', 'sun.js', 'rwy.js', 'drive.js', 'sync.js', 'vendor/leaflet/leaflet-src.esm.js', 'vendor/leaflet/leaflet.css', 'data/fir.json', 'data/ap.json', 'data/borders.json',
+  'inflight.js', 'sun.js', 'rwy.js', 'drive.js', 'sync.js', 'viewer.js', 'vendor/leaflet/leaflet-src.esm.js', 'vendor/leaflet/leaflet.css', 'data/fir.json', 'data/ap.json', 'data/borders.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'mrc/index.html',
 ];
 
