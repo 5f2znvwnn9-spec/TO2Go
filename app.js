@@ -1,13 +1,13 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.7.0';
-import * as db from './db.js?v=0.7.0';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.7.0';
-import { isAvioBook } from './aviobook.js?v=0.7.0';
-import { buildPreparation } from './prep.js?v=0.7.0';
-import { renderPrep } from './render.js?v=0.7.0';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.8.0';
+import * as db from './db.js?v=0.8.0';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.8.0';
+import { isAvioBook } from './aviobook.js?v=0.8.0';
+import { buildPreparation } from './prep.js?v=0.8.0';
+import { renderPrep } from './render.js?v=0.8.0';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.7.0';
+export const APP_VERSION = '0.8.0';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -77,7 +77,7 @@ $('#dossierInput').addEventListener('change', async (e) => {
     }
     out.innerHTML = '<p class="muted">Préparation du briefing…</p>';
     const b = dossiers.every((d) => isAvioBook(d.pages.join('\n')))
-      ? buildPreparation(dossiers)
+      ? buildPreparation(dossiers, commuteOpts())
       : buildBriefing(dossiers.flatMap((d) => d.pages), files.map((f) => f.name).join(' + '));
     if (!b) throw new Error('Aucun vol reconnu dans ce dossier.');
     renderBriefing(b);
@@ -95,7 +95,17 @@ const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map(
 const docBtn = (kw) => (kw ? ` <button class="link" data-libsearch="${esc(kw)}">📖 ${esc(kw)}</button>` : '');
 
 function renderBriefing(b) {
-  if (b.version === 3) { $('#briefingOut').innerHTML = `<div class="ppv">${renderPrep(b, adName)}</div>`; return; }
+  if (b.version === 4) {
+    // Trajet maison : réglage modifiable après coup.
+    const o = commuteOpts();
+    if (b.showUp) b.leaveHome = b.showUp - o.commuteMin * 60e3;
+    if (b.lastSta) b.home = b.lastSta + (30 + o.commuteMin) * 60e3;
+    if (b.lastEta) b.homeEta = b.lastEta + (30 + o.commuteMin) * 60e3;
+    b.commute = o.commuteMin; b.commuteLabel = o.commuteLabel;
+    $('#briefingOut').innerHTML = `<div class="ppv">${renderPrep(b, adName)}</div>`;
+    fillAoi().catch((err) => showError(err, 'AOI'));
+    return;
+  }
   if (b.version !== 2) return;
   const L = b.legs;
   const prog = L.length ? table(['', ...L.map((l) => `${esc(l.flight)} ${esc(l.dep)} → ${esc(l.dest)}`)], [
@@ -164,6 +174,34 @@ function renderBriefing(b) {
     <p class="muted">Briefing automatique, document d'entraînement : le dossier de vol officiel et les manuels en vigueur font foi.</p>`;
 }
 
+// Trajet maison → base (Réglages).
+function commuteOpts() {
+  return { commuteMin: +(localStorage.getItem('commuteMin') || 40), commuteLabel: localStorage.getItem('commuteLabel') || 'trajet' };
+}
+{
+  const m = $('#commuteMin'), l = $('#commuteLabel');
+  if (m && l) {
+    m.value = commuteOpts().commuteMin; l.value = commuteOpts().commuteLabel;
+    const save = async () => {
+      localStorage.setItem('commuteMin', String(Math.max(0, +m.value || 0))); localStorage.setItem('commuteLabel', l.value.trim() || 'trajet');
+      const b = await db.kvGet('lastBriefing'); if (b && b.version === 4) renderBriefing(b);
+    };
+    m.addEventListener('change', save); l.addEventListener('change', save);
+  }
+}
+
+// Section 7 : extraits des AOI de la Bibliothèque pour chaque terrain.
+async function fillAoi() {
+  const boxes = [...document.querySelectorAll('#briefingOut [data-aoi]')];
+  for (const box of boxes) {
+    const ad = box.dataset.aoi;
+    const hits = (await db.search(ad, { limit: 200 })).filter((h) => (h.doc.folder || 'Autres') === 'AOI').slice(0, 4);
+    box.innerHTML = hits.length
+      ? hits.map((h) => `<div class="hit"><small><b>${esc(h.doc.name)}</b> p. ${h.page}</small><br>…${esc(h.snippet.replace(/\s+/g, ' '))}…</div>`).join('')
+      : `<span class="nf">non trouvé</span> <small class="muted">: aucun AOI ${esc(ad)} dans la Bibliothèque (dossier AOI).</small>`;
+  }
+}
+
 // Bouton « 📖 » : ouvre la Bibliothèque sur une recherche.
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-libsearch]');
@@ -171,7 +209,8 @@ document.addEventListener('click', (e) => {
   document.querySelector('nav button[data-tab=library]').click();
   const s = $('#libSearch'); s.value = t.dataset.libsearch; s.dispatchEvent(new Event('input'));
 });
-db.kvGet('lastBriefing').then((b) => b && b.version === 3 && renderBriefing(b)).catch((err) => showError(err, 'dernier briefing'));
+navigator.storage?.persisted?.().then((p) => p || navigator.storage.persist?.()).catch(() => {});
+db.kvGet('lastBriefing').then((b) => b && b.version === 4 && renderBriefing(b)).catch((err) => showError(err, 'dernier briefing'));
 
 // --- Bibliothèque ---------------------------------------------------------
 const FOLDERS = ['AOI', 'MRC', 'AFC', 'MANEX', 'Autres'];

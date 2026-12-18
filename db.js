@@ -8,12 +8,14 @@ function open() {
   dbp = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
+      // Migrations additives uniquement : on ne crée que ce qui manque, on ne supprime jamais
+      // les données de la Bibliothèque lors d'une mise à jour de l'appli.
       const db = req.result;
-      db.createObjectStore('docs', { keyPath: 'id' });        // métadonnées
-      db.createObjectStore('blobs');                           // id -> Blob du PDF
-      const pages = db.createObjectStore('pages', { keyPath: ['docId', 'n'] });
-      pages.createIndex('docId', 'docId');
-      db.createObjectStore('kv');                              // divers (dernier briefing…)
+      const has = (n) => db.objectStoreNames.contains(n);
+      if (!has('docs')) db.createObjectStore('docs', { keyPath: 'id' });        // métadonnées
+      if (!has('blobs')) db.createObjectStore('blobs');                         // id -> Blob du PDF
+      if (!has('pages')) db.createObjectStore('pages', { keyPath: ['docId', 'n'] }).createIndex('docId', 'docId');
+      if (!has('kv')) db.createObjectStore('kv');                               // divers (dernier briefing…)
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);

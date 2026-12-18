@@ -1,12 +1,12 @@
 // Lecture d'un dossier de vol AvioBook (export PDF Transavia, un leg par dossier).
-// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.7.08:15 », pages Overview,
+// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.8.08:15 », pages Overview,
 // Messages, OFP Lido, Weather et Notams classés par rôle de terrain.
 
 const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
 export const isAvioBook = (text) => /\bTO\d{3,4}[A-Z]?\s+>>\s+[A-Z]{4}\s+>>\s+[A-Z]{4}\s+>>/.test(text);
 
-// « Dec 17, 20.7.08:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
+// « Dec 17, 20.8.08:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
 export function parseDate(s) {
   const m = /\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})(?: (\d{2}):(\d{2}))?/.exec(s || '');
   if (!m) return null;
@@ -206,5 +206,115 @@ export function parseDossier(pages, fileName) {
     eldt: parseDate(/^ELDT ([^\n]+)/m.exec(raw)?.[1]),
     crew: parseCrew(raw), ssr: parseSsr(raw), optiClimb: parseOptiClimb(raw),
     messages: parseMessages(t), wx: parseWeather(t), notams: parseNotams(t), names,
+    station: parseStationInfo(t), outstations: parseOutstations(pages), report: parseFlightReport(raw),
+    nav: parseNavLog(raw, o.dep, o.dest), ...parseOfpExtras(raw),
+  };
+}
+
+// Fiches « STATION INFO » (NOTAM compagnie) : handling, ACARS, carburant, CPDLC, NADP, MX…
+export function parseStationInfo(t) {
+  const out = {};
+  for (const m of t.matchAll(/\*+ STATION INFO ([A-Z]{4})\/([^*\n]+?) \*+\s*\n([\s\S]*?)(?=\n\*{10,}|\n[A-Z]{4} - [A-Z0-9]+\/\d{2} - )/g)) {
+    const kv = {};
+    let lastKey = null;
+    for (const line of m[3].split('\n')) {
+      const p = /^([A-Z0-9][A-Z0-9 .\-\/]*?)\s*:\s*(.*)$/.exec(line.trim());
+      if (p) { lastKey = p[1].replace(/\s+/g, ' ').trim(); kv[lastKey] = p[2].trim(); }
+      else if (lastKey && line.trim() && !/^[A-Z]{4} - /.test(line)) kv[lastKey] += ' ' + line.trim();
+    }
+    out[m[1]] ||= { name: m[2].trim(), ...kv };
+  }
+  return out;
+}
+
+// Tableau « Management outstations » : maintenance A320neo et MRO sous contrat.
+export function parseOutstations(pages) {
+  const out = {};
+  for (const p of pages) {
+    for (const line of p.split('\n')) {
+      const f = line.trim().split(/\s{3,}/);
+      if (f.length < 6 || !/^[A-Z]{4}$/.test(f[0]) || !/^[A-Z]{3}$/.test(f[1]) || !/\(.+\)/.test(f[2])) continue;
+      let rest = f.slice(4);
+      const hasDest = /^(A320|B737|A320\/B737|Dégagement)$/.test(rest[0]);
+      const dest = hasDest ? rest[0] : null;
+      if (hasDest) rest = rest.slice(1);
+      out[f[0]] ||= { city: f[3], dest, b737: rest[0] || null, a320: rest[1] || null, mro: rest[2] || null };
+    }
+  }
+  return out;
+}
+
+// Flight Report : fonctions, TSV (FDP) et poste de départ.
+export function parseFlightReport(raw) {
+  const i = raw.indexOf('Flight Report');
+  if (i < 0) return null;
+  const z = raw.slice(i, i + 4000);
+  const ROLE = { CDB: 'CDB', OPL: 'OPL', CC: 'SCCM', CA: 'CCM', PU: 'SCCM', HS: 'CCM' };
+  const crew = [];
+  for (const m of z.matchAll(/^(CDB|OPL|CC|CA|PU|HS) [A-Z]{3} (?:© )?(.+?) (Standard|Reduced|Extended|\w+) (\d{1,2}:\d{2}) (\d{1,2}:\d{2}) (\d{1,2}:\d{2})(\*?) (\d{1,2}:\d{2}) (\d{1,2}:\d{2})(\*?)\s*$/gm)) {
+    const tokens = m[2].trim().split(' ');
+    const mixed = tokens.filter((x) => /[a-zà-ÿ]/.test(x));
+    let first = mixed.length ? mixed : tokens.length >= 4 ? tokens.slice(-2) : tokens.slice(-1);
+    const tc = (w) => w.toLowerCase().replace(/(^|[-' ])(\p{L})/gu, (a, b, c) => b + c.toUpperCase());
+    crew.push({
+      role: ROLE[m[1]] || m[1], code: m[1], name: m[2].trim(), first: tc(first.join('-')),
+      fdp: m[4], maxFdp: m[5], lastArr: m[6], maxFdpCdb: m[8], lastArrCdb: m[9], limiting: !!(m[7] || m[10]),
+    });
+  }
+  const gate = (/\b([A-Z]?\d{1,3}[A-Z]?) Dep Gate/.exec(z) || [])[1] || null;
+  const tz = (/\b[A-Z]{3} [A-Z]{3} (UTC[+\-]\d+)/.exec(z) || [])[1] || null;
+  const duty = [...z.matchAll(/^Flight (TO\d+) ([A-Z]{3}) (\d{2}\/\d{2}\/\d{2}) ([A-Z]{3}) (\d{2}:\d{2}) (\d{2}:\d{2})/gm)]
+    .map((m) => ({ flight: m[1], dep: m[2], date: m[3], dest: m[4], std: m[5], sta: m[6] }));
+  const blk = (/Blk = (\d{1,2}:\d{2})/.exec(z) || [])[1] || null;
+  return { crew, gate, tz, duty, blk };
+}
+
+// Log de navigation Lido : coordonnées des points, temps cumulés (TTE) et tropopause.
+export function parseNavLog(raw, dep, dest) {
+  const coord = (ns, d, m, ew, D, M) => ({ lat: (ns === 'S' ? -1 : 1) * (+d + +m / 60), lon: (ew === 'W' ? -1 : 1) * (+D + +M / 60) });
+  const pts = [];
+  const re = /\b([A-Z0-9]{2,7}) +([NS])(\d{2})(\d{2}\.\d)([EW])(\d{3})(\d{2}\.\d)/g;
+  let started = false;
+  for (const m of raw.matchAll(re)) {
+    if (!started) { if (m[1] !== dep) continue; started = true; }
+    pts.push({ id: m[1], ...coord(m[2], m[3], m[4], m[5], m[6], m[7]) });
+    if (m[1] === dest && pts.length > 1) break;
+  }
+  const a = raw.indexOf('WAYPNT TRK');
+  const tte = {};
+  let tropo = null, tocTemp = null, pending = null;
+  if (a >= 0) {
+    const zone = raw.slice(a, raw.indexOf('DESTINATION ALTERNATE', a) > 0 ? raw.indexOf('DESTINATION ALTERNATE', a) : a + 8000);
+    for (const line of zone.split('\n')) {
+      const w = /^(\S+) .*?\.{4}\/\.{4}\s*(.*)$/.exec(line.trim());
+      if (w) {
+        if (pending != null && !(w[1] in tte)) tte[w[1]] = pending;
+        if (w[1] === 'T-O-C') {
+          const f = w[2].trim().split(/\s+/);
+          // « 390 39 -65 209/059 5.5 » : FL, TP, TMP, vent, EFOB
+          if (/^\d{3}$/.test(f[0]) && /^\d{2}$/.test(f[1])) { tropo = +f[1] * 1000; tocTemp = +f[2]; }
+        }
+        pending = null;
+        continue;
+      }
+      const t2 = /\b(\d{4})\/(\d{4})\s*$/.exec(line.trim());
+      if (t2) pending = +t2[2].slice(0, 2) * 60 + +t2[2].slice(2);
+    }
+  }
+  return { pts, tte, tropo, tocTemp };
+}
+
+// Lignes utiles de l'OFP : contingence (type, ERA et fenêtre), attente indicative.
+export function parseOfpExtras(raw) {
+  const c = /^CONT (\w+) (\d+) (\d{4})(?: ([A-Z]{4}) (\d{2}:\d{2}) (\d{2}:\d{2}))?/m.exec(raw);
+  const h = /(\d+) MIN HOLD ([A-Z]{4}):\s*(\d+)/.exec(raw);
+  const ofpHead = /^OFP (\d+) (\d{2}[A-Z]{3}\d{2})\/(\d{2}:\d{2})/m.exec(raw);
+  return {
+    contType: c?.[1] || null, contMin: c ? +c[3].slice(0, 2) * 60 + +c[3].slice(2) : null,
+    eraWin: c?.[5] ? `${c[5]}-${c[6]}Z` : null,
+    hold: h ? { min: +h[1], ad: h[2], kg: +h[3] } : null,
+    ofpDate: ofpHead?.[2] || null,
+    fmcRes: (/FMC-RES FUEL: ?(\d+)/.exec(raw) || [])[1] || null,
+    crzAlt: (/CRZ ALT ?: ?(\d{3})/.exec(raw) || [])[1] || null,
   };
 }
