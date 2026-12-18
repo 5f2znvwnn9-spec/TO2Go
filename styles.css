@@ -116,8 +116,8 @@ details pre { white-space:pre-wrap; font:12px/1.35 ui-monospace, Menlo, monospac
 #resetBtn { border:0; border-radius:8px; padding:8px 12px; background:var(--warn); color:#fff; font-size:14px; }
 /* ---- Onglet MRC (appli MRC intégrée) ---- */
 body.mrcOn main { max-width:none; padding:0; }
-body.ifOn main { max-width:none; padding:8px 6px; }
-body.ifOn .if-map { height:70vh; }
+body.ifOn main, body:has(#inflight.active) main { max-width:none; padding:8px 84px 8px 10px; } /* bande libre à droite pour faire défiler la page au doigt */
+body.ifOn .if-map, #inflight.active .if-map { height:65vh; }
 body.mrcOn #errors { display:none; }
 #mrcFrame { display:block; width:100%; height:calc(100dvh - 120px - env(safe-area-inset-top)); border:0; background:#0c130f; }
 
@@ -292,5 +292,5 @@ body.vw-open { overflow:hidden; }
 .vw-body.vw-body-html { padding:0; overflow:hidden; display:flex; }
 .vw-html { flex:1; width:100%; height:100%; border:0; background:#fff; }
 /* Barre d'onglets : sous la barre d'état iOS (appli installée, barre translucide) */
-nav { top:env(safe-area-inset-top); }
-body::before { content:''; position:fixed; left:0; right:0; top:0; height:env(safe-area-inset-top); background:var(--card); z-index:3; }
+nav { top:env(safe-area-inset-top); z-index:1100; }
+body::before { content:''; position:fixed; left:0; right:0; top:0; height:env(safe-area-inset-top); background:var(--card); z-index:1101; }
