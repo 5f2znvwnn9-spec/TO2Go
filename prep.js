@@ -1,8 +1,8 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.9.0';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.9.0';
-import { abeam } from './airports.js?v=0.9.0';
+import * as AB from './aviobook.js?v=0.9.1';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.9.1';
+import { abeam } from './airports.js?v=0.9.1';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -346,7 +346,8 @@ export function buildPreparation(dossiers, opts = {}) {
   if (!legs.length) return null;
   const all = [...legs];
   const lastLoaded = legs[legs.length - 1];
-  if (lastLoaded.next?.flight && !legs.some((l) => l.flight === lastLoaded.next.flight)) all.push(legFromNext(lastLoaded));
+  // Retour non chargé : seulement pour un aller seul dont le vol suivant revient à la base.
+  if (legs.length === 1 && lastLoaded.next?.flight && lastLoaded.next.dest === legs[0].dep) all.push(legFromNext(lastLoaded));
   for (const l of all) {
     l.turnMin = l.next?.std && l.sta ? Math.round((l.next.std - l.sta) / MIN) : null;
     l.turnEtaMin = l.next?.std && l.eta ? Math.round((l.next.std - l.eta) / MIN) : null;

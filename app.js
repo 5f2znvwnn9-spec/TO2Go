@@ -1,14 +1,14 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.0';
-import * as db from './db.js?v=0.9.0';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.0';
-import { isAvioBook } from './aviobook.js?v=0.9.0';
-import { buildPreparation } from './prep.js?v=0.9.0';
-import { renderPrep } from './render.js?v=0.9.0';
-import { openInflight } from './inflight.js?v=0.9.0';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.1';
+import * as db from './db.js?v=0.9.1';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.1';
+import { isAvioBook } from './aviobook.js?v=0.9.1';
+import { buildPreparation } from './prep.js?v=0.9.1';
+import { renderPrep } from './render.js?v=0.9.1';
+import { openInflight } from './inflight.js?v=0.9.1';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.0';
+export const APP_VERSION = '0.9.1';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -73,15 +73,22 @@ const legLabel = (d) => {
 };
 function renderLoaded() {
   const box = $('#loadedOut');
-  if (!loaded.length) { box.innerHTML = ''; return; }
-  box.innerHTML = `<div class="card loaded"><h3>Dossiers chargés</h3><ul class="list">${loaded.map((d, i) => `<li><div class="grow"><b>${esc(legLabel(d))}</b><div class="sub">${esc(d.fileName)} · ${d.pages.length} p.</div></div><button data-unload="${i}">Retirer</button></li>`).join('')}</ul>
-    <button id="analyseBtn" class="primary">Analyser${loaded.length > 1 ? ` les ${loaded.length} vols` : ' le vol'}</button>
-    <small class="muted">Ajoute le dossier retour avant d'analyser pour avoir le fuel et le FMS du retour.</small></div>`;
+  box.innerHTML = `<div class="actions">
+      <button id="analyseBtn" class="pastille go" ${loaded.length ? '' : 'disabled'}><span class="dot"></span>Analyser${loaded.length > 1 ? ` les ${loaded.length} vols` : ''}</button>
+      <button id="eraseBtn" class="pastille erase"><span class="dot"></span>Effacer</button>
+    </div>
+    ${loaded.length ? `<div class="card loaded"><h3>Dossiers chargés</h3><ul class="list">${loaded.map((d, i) => `<li><div class="grow"><b>${esc(legLabel(d))}</b><div class="sub">${esc(d.fileName)} · ${d.pages.length} p.</div></div><button data-unload="${i}">Retirer</button></li>`).join('')}</ul>
+    <small class="muted">Ajoute le dossier retour avant d'analyser pour avoir le fuel et le FMS du retour.</small></div>` : '<p class="muted">Aucun dossier chargé.</p>'}`;
 }
 $('#loadedOut').addEventListener('click', async (e) => {
   const u = e.target.closest('[data-unload]');
   if (u) { loaded.splice(+u.dataset.unload, 1); await db.kvSet('loadedDossiers', loaded); renderLoaded(); return; }
   if (e.target.closest('#analyseBtn')) analyse();
+  if (e.target.closest('#eraseBtn')) {
+    if (!confirm('Effacer les dossiers chargés et la préparation affichée ? La Bibliothèque est conservée.')) return;
+    loaded = []; await db.kvSet('loadedDossiers', []); await db.kvSet('lastBriefing', null);
+    $('#briefingOut').innerHTML = ''; renderLoaded();
+  }
 });
 $('#dossierInput').addEventListener('change', async (e) => {
   const files = [...e.target.files];
