@@ -136,3 +136,75 @@ export function parseNotams(t) {
   });
   return out;
 }
+
+// OFP Lido (page « DISPATCH BRIEFING ») : bilan carburant, masses, piste et SID.
+export function parseLido(t) {
+  const i = t.indexOf('DISPATCH BRIEFING');
+  if (i < 0) return {};
+  const z = t.slice(i, i + 6000);
+  const num = (re) => { const m = re.exec(z); return m ? +m[1] : null; };
+  const mftr = /MFT\/R ([A-Z]{4})\/(\w+) ([A-Z0-9]+)[\s\S]*?([A-Z]{4})\/(\w+)\s*\n/.exec(z);
+  const route = (/MFT\/R [A-Z]{4}\/\w+ ([\s\S]*?)[A-Z]{4}\/\w+\s*\n/.exec(z) || [])[1]?.replace(/\s+/g, ' ').trim().split(' ') || [];
+  const last = route.filter((x) => x !== 'DCT').slice(-1)[0];
+  return {
+    fuel: {
+      trip: num(/^TRIP (\d+) /m), tripTime: (/^TRIP \d+ (\d{4})/m.exec(z) || [])[1] || null,
+      cont: num(/^CONT \w+ (\d+) /m), contAd: (/^CONT \w+ \d+ \d{4} ([A-Z]{4})/m.exec(z) || [])[1] || null,
+      altn: num(/^ALTN (\d+) /m), altnTime: (/^ALTN \d+ (\d{4})/m.exec(z) || [])[1] || null,
+      final: num(/^FINAL (\d+) /m), addnl: num(/^ADDNL (\d+)/m), extra: num(/^EXTRA (\d+)/m),
+      tankering: num(/^TANKERING (\d+)/m), tof: num(/^PLN TOF (\d+)/m), taxi: num(/^TAXI (\d+)/m), block: num(/^BLOCK (\d+)/m),
+    },
+    zfw: num(/ESTIMATED ZFW (\d+)/), law: num(/ESTIMATED ZFW \d+ LAW (\d+)/), tow: num(/ESTIMATED ZFW \d+ LAW \d+ TOW (\d+)/),
+    maxZfw: num(/MAXIMUM ZFW (\d+)/), maxTow: num(/MAXIMUM ZFW \d+ LAW \d+ TOW (\d+)/),
+    ffFactor: (/F-F FACTOR ([+\-]?[\d.]+)/.exec(z) || [])[1] || null,
+    isa: (/AVG ISA ?:? ?([PM]\d+)/.exec(z) || [])[1] || null,
+    depElev: num(/FROM: [A-Z]{4} ELEV \+?(-?\d+)/), destElev: num(/TO: [A-Z]{4} ELEV \+?(-?\d+)/),
+    depRwy: mftr?.[2] || null, sid: mftr && /\d[A-Z]$/.test(mftr[3]) ? mftr[3] : null,
+    arrRwy: mftr?.[5] || null, star: last && /\d[A-Z]$/.test(last) ? last : null,
+  };
+}
+
+// Équipage : page GENERAL DECLARATION (noms suivis de « DEP / ARR »).
+export function parseCrew(t) {
+  const i = t.indexOf('NAMES OF CREW');
+  if (i < 0) return [];
+  const z = t.slice(i, i + 1500).split('\n');
+  const out = [];
+  for (const l of z) {
+    const m = /^([A-ZÀ-Ü' -]{2,}[A-Za-zÀ-ÿ' -]*?) [A-Z]{4} \/ [A-Z]{4}\s*$/.exec(l.trim());
+    if (m) out.push(m[1].trim());
+    else if (/^Departure Place/.test(l)) break;
+  }
+  return out;
+}
+
+// Liste SSR (WCHR, WCHS, MAAS, PETC, AVIH…) : compte par code.
+export function parseSsr(t) {
+  const m = /SSR LIST FOR [^\n]*\n([\s\S]*?)END SSR LIST/.exec(t);
+  if (!m) return null;
+  const counts = {};
+  for (const c of m[1].matchAll(/\b(WCH[RSC]|MAAS|UMNR|DEAF|BLND|DPNA|PETC|AVIH|MEDA|STCR|INFT|EXST|CBBG|POXY)\b/g)) counts[c[1]] = (counts[c[1]] || 0) + 1;
+  return counts;
+}
+
+export function parseOptiClimb(t) {
+  const i = t.indexOf('OptiClimb');
+  if (i < 0) return [];
+  const z = t.slice(i, i + 1200);
+  return [...z.matchAll(/(enter (?:new )?CLB SPD LIM : \d+\/ ?FL\d+|continue in MANAGED MODE[^\n]*)/gi)].map((m) => m[1].trim());
+}
+
+// Un dossier AvioBook complet -> un leg.
+export function parseDossier(pages, fileName) {
+  const t = clean(pages).join('\n');
+  const raw = pages.join('\n').replace(/[ \t]{2,}/g, ' ');
+  const o = parseOverview(raw);
+  const names = {};
+  for (const m of raw.matchAll(/\b([A-Z]{4}) - ([A-Z]{3}) - ([^\n]+)/g)) names[m[1]] ||= { iata: m[2], name: m[3].replace(/\s+/g, ' ').trim() };
+  return {
+    ...o, ...parseLido(raw), fileName,
+    eldt: parseDate(/^ELDT ([^\n]+)/m.exec(raw)?.[1]),
+    crew: parseCrew(raw), ssr: parseSsr(raw), optiClimb: parseOptiClimb(raw),
+    messages: parseMessages(t), wx: parseWeather(t), notams: parseNotams(t), names,
+  };
+}
