@@ -260,3 +260,8 @@ p.small { font-size:12.5px; margin:4px 0 8px; }
 .if-sigwx .sw-wrap { position:relative; max-width:1100px; }
 .if-sigwx .sw-ov { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .if-sigwx .chipbtn { border:1px dashed var(--brand); border-radius:99px; padding:7px 14px; font-size:14px; white-space:nowrap; cursor:pointer; }
+.if-sigwx .sw-vp { position:relative; overflow:hidden; max-width:1100px; border-radius:8px; border:1px solid #ccc; touch-action:pan-y; cursor:zoom-in; }
+.if-sigwx .sw-vp.zoomed { cursor:grab; }
+.if-sigwx .sw-vp .sw-wrap { transform-origin:0 0; will-change:transform; }
+.if-sigwx .sw-vp .sw-img { border:0; border-radius:0; -webkit-user-drag:none; user-select:none; }
+.if-sigwx .sw-zb { display:inline-flex; gap:4px; margin-left:auto; }

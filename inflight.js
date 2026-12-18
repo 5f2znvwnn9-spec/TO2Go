@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.9.8';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.9.8';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.9.9';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.9.9';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.9.8';
+import { rwyPlan } from './rwy.js?v=0.9.9';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -370,7 +370,7 @@ function drawGps(P) {
 
 // SIGWX : carte du dossier (ou capture importée) dont la validité est la plus proche de l'heure du curseur,
 // calée par 3 points touchés (départ, arrivée, un point de la route) pour y poser l'avion.
-const SW_LABEL = { 'HIG LON': 'SIGWX haut (Londres)', 'MED LON': 'SIGWX moyen (Londres)', 'MED WAS': 'SIGWX moyen (Washington)', 'CAPTURE ': 'Captures' };
+const SW_LABEL = { 'MED LON': 'Londres FL100-450', 'HIG LON': 'Londres FL250-630', 'MED WAS': 'Washington FL100-450', 'CAPTURE ': 'Captures' };
 const mercX = (lon) => lon * Math.PI / 180, mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 // Un calage par vol et par type de carte (les cartes Lido d'un même type ont le même cadrage) ; une capture a le sien.
 const calKey = (P, c) => (c.level === 'CAPTURE' ? `${P.leg.flight}|CAPTURE|${c.img.length}` : `${P.leg.flight}|${c.level} ${c.center}`);
@@ -393,7 +393,9 @@ function calPoints(P) {
 function drawSigwx(P) {
   const box = P.el.querySelector('.if-sigwx');
   const list = brief.sigwx?.[P.leg.flight] || [];
-  const kinds = [...new Set(list.map((x) => `${x.level} ${x.center}`))].sort((a, b) => (a === 'HIG LON' ? -1 : b === 'HIG LON' ? 1 : a.localeCompare(b)));
+  const ORDER = ['MED LON', 'HIG LON', 'MED WAS'];
+  const rk = (k) => (ORDER.includes(k) ? ORDER.indexOf(k) : 9);
+  const kinds = [...new Set(list.map((x) => `${x.level} ${x.center}`))].sort((a, b) => rk(a) - rk(b) || a.localeCompare(b));
   if (!kinds.includes(P.swKind)) P.swKind = kinds[0];
   const t = P.takeoff + P.offset * MIN;
   const at = new Date(t);
@@ -406,18 +408,17 @@ function drawSigwx(P) {
   const key = calKey(P, pick);
   const cal = cals()[key];
   const caption = `${/^\d{4}$/.test(pick.valid) ? `Valide ${pick.valid.slice(0, 2)}/${pick.valid.slice(2)}00Z, la plus proche de ${Z(t)}` : 'Capture importée'} · ${cal ? 'calée' : 'non calée : touche « Caler » pour poser l\'avion'}`;
-  if (box.dataset.shown !== key || P.swCal) {
-    box.dataset.shown = key;
+  const shownKey = `${key}|${pick.valid}|${pick.img.length}`; // nouvelle image quand l'heure fait changer de carte (06Z -> 12Z)
+  if (box.dataset.shown !== shownKey || P.swCal) {
+    box.dataset.shown = shownKey;
     box.innerHTML = `<div class="legh">SIGWX</div>${head}
-      <div class="if-bar"><span class="sw-cap muted"></span><button class="small sw-calbtn">${cal ? 'Recaler' : 'Caler'}</button>${cal ? `<button class="small sw-onmap ${P.swOn ? 'on' : ''}">${P.swOn ? 'Retirer de la carte' : 'Superposer sur la carte'}</button><label class="sw-op" ${P.swOn ? '' : 'hidden'}>Opacité <input type="range" min="10" max="100" value="${P.swOp ?? 70}" class="sw-opr"></label>` : ''}${pick.level === 'CAPTURE' ? '<button class="small ghost sw-del">Supprimer</button>' : ''}</div>
-      <div class="sw-wrap"><img class="sw-img" alt="SIGWX" src="${pick.img}"><svg class="sw-ov"></svg></div>`;
+      <div class="if-bar"><span class="sw-cap muted"></span><button class="small sw-calbtn">${cal ? 'Recaler' : 'Caler'}</button><span class="sw-zb"><button class="small ghost" data-z="in" title="Zoomer">＋</button><button class="small ghost" data-z="out" title="Dézoomer">－</button><button class="small ghost" data-z="fit" title="Carte entière">⟲</button></span>${pick.level === 'CAPTURE' ? '<button class="small ghost sw-del">Supprimer</button>' : ''}</div>
+      <div class="sw-vp"><div class="sw-wrap"><img class="sw-img" alt="SIGWX" src="${pick.img}"><svg class="sw-ov"></svg></div></div>`;
+    P.swZ = zoomable(box.querySelector('.sw-vp'), box.querySelector('.sw-wrap'), () => !P.swCal);
+    box.querySelector('.sw-zb').onclick = (e) => { const z = e.target.closest('[data-z]')?.dataset.z; if (z) P.swZ[z](); };
     const img = box.querySelector('.sw-img');
     img.onload = () => drawSigwxOverlay(P, pick, key);
     box.querySelector('.sw-calbtn').onclick = () => { P.swCal = { key, step: 0, pts: calPoints(P), taps: [] }; drawSigwxOverlay(P, pick, key); };
-    const on = box.querySelector('.sw-onmap');
-    if (on) on.onclick = () => { P.swOn = !P.swOn; box.dataset.shown = ''; drawSigwx(P); };
-    const op = box.querySelector('.sw-opr');
-    if (op) op.oninput = () => { P.swOp = +op.value; P.layers.sw?.setOpacity(P.swOp / 100); };
     const del = box.querySelector('.sw-del');
     if (del) del.onclick = async () => { brief.sigwx[P.leg.flight] = list.filter((x) => x.img !== pick.img); await saveBrief?.(brief); box.dataset.shown = ''; drawSigwx(P); };
     box.querySelector('.sw-wrap').onclick = (e) => {
@@ -435,49 +436,49 @@ function drawSigwx(P) {
   }
   box.querySelector('.sw-cap').textContent = caption;
   drawSigwxOverlay(P, pick, key);
-  sigwxOnMap(P, pick, key);
 }
 
-// Superposition sur la carte : l'image calée est reprojetée en Mercator ; fonds de carte (terre, mer) rendus transparents.
-async function sigwxOnMap(P, pick, key) {
-  const cal = cals()[key];
-  if (!P.swOn || !cal) { if (P.layers.sw) { P.map.removeLayer(P.layers.sw); P.layers.sw = null; P.swKey = null; } return; }
-  const imgKey = key + pick.img.length;
-  if (P.swKey === imgKey && P.layers.sw) return;
-  const im = new Image(); im.src = pick.img; await im.decode();
-  const W = im.naturalWidth, H = im.naturalHeight;
-  const sc = document.createElement('canvas'); sc.width = W; sc.height = H;
-  const sg = sc.getContext('2d', { willReadFrequently: true }); sg.drawImage(im, 0, 0);
-  const src = sg.getImageData(0, 0, W, H).data;
-  // On ne garde que les symboles (traits et textes sombres), avec un liseré blanc : les fonds terre / mer disparaissent.
-  const mask = new Uint8Array(W * H);
-  for (let i = 0, k = 0; k < W * H; i += 4, k++) mask[k] = 0.3 * src[i] + 0.59 * src[i + 1] + 0.11 * src[i + 2] < 110 ? 1 : 0;
-  const near = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && mask[yy * W + xx]) return true; } return false; };
-  // Inverse de l'affine : pixel -> Mercator, pour connaître l'emprise de la carte.
-  const [a, b2, c] = cal.ax, [d, e, f] = cal.ay, det = a * e - b2 * d;
-  const inv = (x, y) => [(e * (x - c) - b2 * (y - f)) / det, (a * (y - f) - d * (x - c)) / det];
-  const cs = [[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => inv(x, y));
-  const X0 = Math.min(...cs.map((q) => q[0])), X1 = Math.max(...cs.map((q) => q[0])), Y0 = Math.min(...cs.map((q) => q[1])), Y1 = Math.max(...cs.map((q) => q[1]));
-  const OW = 1600, OH = Math.round(OW * (Y1 - Y0) / (X1 - X0));
-  const oc = document.createElement('canvas'); oc.width = OW; oc.height = OH;
-  const og = oc.getContext('2d'); const out = og.createImageData(OW, OH);
-  for (let j = 0; j < OH; j++) {
-    const Y = Y1 - (j + 0.5) / OH * (Y1 - Y0);
-    for (let i = 0; i < OW; i++) {
-      const X = X0 + (i + 0.5) / OW * (X1 - X0);
-      const x = Math.round(a * X + b2 * Y + c), y = Math.round(d * X + e * Y + f);
-      if (x < 0 || y < 0 || x >= W || y >= H) continue;
-      const o = (j * OW + i) * 4;
-      if (mask[y * W + x]) { out.data[o] = 15; out.data[o + 1] = 15; out.data[o + 2] = 30; out.data[o + 3] = 255; }
-      else if (near(x, y)) { out.data[o] = out.data[o + 1] = out.data[o + 2] = 255; out.data[o + 3] = 190; }
+// Zoom de la carte SIGWX : pincer / glisser au doigt, molette, double-tap, boutons ＋ － ⟲.
+function zoomable(vp, inner, dblOk) {
+  let s = 1, tx = 0, ty = 0, st = null, moved = false;
+  const pts = new Map();
+  const loc = (e) => { const r = vp.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const apply = () => {
+    const w = vp.clientWidth, h = vp.clientHeight;
+    tx = Math.min(0, Math.max(w - w * s, tx)); ty = Math.min(0, Math.max(h - h * s, ty));
+    inner.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    vp.style.touchAction = s > 1.01 ? 'none' : 'pan-y';
+    vp.classList.toggle('zoomed', s > 1.01);
+  };
+  const zoomAt = (ns, cx = vp.clientWidth / 2, cy = vp.clientHeight / 2) => { ns = Math.max(1, Math.min(8, ns)); tx = cx - (cx - tx) * ns / s; ty = cy - (cy - ty) * ns / s; s = ns; apply(); };
+  const begin = () => {
+    const p = [...pts.values()];
+    if (p.length >= 2) { const m = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; st = { d: Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1, s, c: [(m[0] - tx) / s, (m[1] - ty) / s] }; }
+    else if (p.length === 1) st = { x: p[0][0], y: p[0][1], tx, ty };
+  };
+  vp.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, loc(e)); if (pts.size === 1) moved = false; begin(); });
+  vp.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, loc(e));
+    const p = [...pts.values()];
+    if (p.length >= 2 && st?.d) {
+      const m = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2];
+      s = Math.max(1, Math.min(8, st.s * Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) / st.d));
+      tx = m[0] - st.c[0] * s; ty = m[1] - st.c[1] * s; moved = true; apply(); e.preventDefault();
+    } else if (p.length === 1 && st && !st.d && s > 1.01) {
+      const dx = p[0][0] - st.x, dy = p[0][1] - st.y;
+      if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+      tx = st.tx + dx; ty = st.ty + dy; apply(); e.preventDefault();
     }
-  }
-  og.putImageData(out, 0, 0);
-  const lat = (Y) => (2 * Math.atan(Math.exp(Y)) - Math.PI / 2) * 180 / Math.PI, lon = (X) => X * 180 / Math.PI;
-  const bounds = [[lat(Y0), lon(X0)], [lat(Y1), lon(X1)]];
-  if (P.layers.sw) P.map.removeLayer(P.layers.sw);
-  P.layers.sw = L.imageOverlay(oc.toDataURL(), bounds, { opacity: (P.swOp ?? 70) / 100, interactive: false }).addTo(P.map);
-  P.swKey = imgKey;
+  });
+  const end = (e) => { pts.delete(e.pointerId); begin(); };
+  vp.addEventListener('pointerup', end); vp.addEventListener('pointercancel', end); vp.addEventListener('pointerleave', end);
+  vp.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(s * Math.exp(-e.deltaY / 300), ...loc(e)); }, { passive: false });
+  vp.addEventListener('dblclick', (e) => { if (dblOk()) zoomAt(s > 1.01 ? 1 : 2.5, ...loc(e)); });
+  // Un glisser ou un pincement ne compte pas comme un toucher de calage.
+  vp.addEventListener('click', (e) => { if (moved) { e.stopPropagation(); moved = false; } }, true);
+  apply();
+  return { in: () => zoomAt(s * 1.6), out: () => zoomAt(s / 1.6), fit: () => { s = 1; tx = ty = 0; apply(); } };
 }
 function drawSigwxOverlay(P, pick, key) {
   const box = P.el.querySelector('.if-sigwx');
