@@ -1,12 +1,12 @@
 // Lecture d'un dossier de vol AvioBook (export PDF Transavia, un leg par dossier).
-// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.11.68:15 », pages Overview,
+// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.11.88:15 », pages Overview,
 // Messages, OFP Lido, Weather et Notams classés par rôle de terrain.
 
 const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
 export const isAvioBook = (text) => /\bTO\d{3,4}[A-Z]?\s+>>\s+[A-Z]{4}\s+>>\s+[A-Z]{4}\s+>>/.test(text);
 
-// « Dec 17, 20.11.68:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
+// « Dec 17, 20.11.88:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
 export function parseDate(s) {
   const m = /\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})(?: (\d{2}):(\d{2}))?/.exec(s || '');
   if (!m) return null;

@@ -49,8 +49,9 @@ export async function getBlob(id) {
 
 export async function deleteDoc(id) {
   const db = await open();
-  const tx = db.transaction(['docs', 'blobs', 'pages'], 'readwrite');
+  const tx = db.transaction(['docs', 'blobs', 'pages', 'kv'], 'readwrite');
   tx.objectStore('docs').delete(id);
+  tx.objectStore('kv').delete('thumb:' + id); // vignette
   tx.objectStore('blobs').delete(id);
   const idx = tx.objectStore('pages').index('docId');
   idx.openKeyCursor(IDBKeyRange.only(id)).onsuccess = (e) => {
@@ -92,3 +93,4 @@ export async function kvSet(k, v) { const db = await open(); const tx = db.trans
 
 // Met à jour les métadonnées d'un document (nom, espace) sans toucher au PDF ni à l'index.
 export async function updateMeta(meta) { const db = await open(); const tx = db.transaction('docs', 'readwrite'); tx.objectStore('docs').put(meta); await done(tx); }
+export async function kvDel(k) { const db = await open(); const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); await done(tx); }

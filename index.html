@@ -12,11 +12,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=0.11.6">
+  <link rel="stylesheet" href="styles.css?v=0.11.8">
 </head>
 <body>
   <nav>
-    <div class="brand" title="TO2Go v0.11.6"><b>TO2Go</b><span id="net" class="pill">…</span></div>
+    <div class="brand" title="TO2Go v0.11.8"><b>TO2Go</b><span id="net" class="pill">…</span></div>
     <button data-tab="briefing" class="active">Dispatch</button>
     <button data-tab="inflight">In-Flight</button>
     <button data-tab="mrc">MRC</button>
@@ -64,7 +64,7 @@
       </label>
       <input type="search" id="libSearch" placeholder="Rechercher dans la bibliothèque…">
       <div id="libStatus" class="muted"></div>
-      <ul id="libList" class="list"></ul>
+      <ul id="libList" class="list tgrid"></ul>
       <ul id="libResults" class="list"></ul>
     </section>
 
@@ -82,7 +82,7 @@
       </label>
       <input type="search" id="ficheSearch" placeholder="Rechercher dans les fiches…">
       <div id="ficheStatus" class="muted"></div>
-      <ul id="ficheList" class="list"></ul>
+      <ul id="ficheList" class="list tgrid"></ul>
       <ul id="ficheResults" class="list"></ul>
     </section>
 
@@ -119,6 +119,6 @@
     </section>
   </main>
 
-  <script type="module" src="app.js?v=0.11.6"></script>
+  <script type="module" src="app.js?v=0.11.8"></script>
 </body>
 </html>

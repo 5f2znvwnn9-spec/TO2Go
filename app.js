@@ -1,17 +1,18 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.6';
-import * as db from './db.js?v=0.11.6';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.6';
-import { isAvioBook } from './aviobook.js?v=0.11.6';
-import { buildPreparation } from './prep.js?v=0.11.6';
-import { renderPrep } from './render.js?v=0.11.6';
-import { openInflight } from './inflight.js?v=0.11.6';
-import * as drive from './drive.js?v=0.11.6';
-import * as sync from './sync.js?v=0.11.6';
-import { openViewer } from './viewer.js?v=0.11.6';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.8';
+import * as thumbs from './thumbs.js?v=0.11.8';
+import * as db from './db.js?v=0.11.8';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.8';
+import { isAvioBook } from './aviobook.js?v=0.11.8';
+import { buildPreparation } from './prep.js?v=0.11.8';
+import { renderPrep } from './render.js?v=0.11.8';
+import { openInflight } from './inflight.js?v=0.11.8';
+import * as drive from './drive.js?v=0.11.8';
+import * as sync from './sync.js?v=0.11.8';
+import { openViewer } from './viewer.js?v=0.11.8';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.11.6';
+export const APP_VERSION = '0.11.8';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -66,7 +67,7 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   if (b.dataset.tab === 'settings') showStorage();
   document.body.classList.toggle('mrcOn', b.dataset.tab === 'mrc');
   document.body.classList.toggle('ifOn', b.dataset.tab === 'inflight');
-  document.querySelector('main').style.maxWidth = b.dataset.tab === 'inflight' || b.dataset.tab === 'mrc' ? 'none' : '';
+  document.querySelector('main').style.maxWidth = ['inflight', 'mrc', 'briefing', 'library', 'fiches'].includes(b.dataset.tab) ? 'none' : '';
   const f = $('#mrcFrame');
   if (b.dataset.tab === 'mrc' && !f.src) f.src = 'mrc/index.html?v=' + APP_VERSION;
   if (b.dataset.tab === 'mrc') fitMrc();
@@ -417,10 +418,11 @@ async function refreshLibrary() {
   const all = (await db.listDocs('library')).filter((d) => srcOf(d) === currentSrc);
   renderFolders(all);
   const docs = all.filter((d) => currentFolder === 'Tous' || folderOf(d) === currentFolder);
-  $('#libList').innerHTML = docs.map((d) => `
-    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(folderOf(d))}${docKey(d.name) ? ' · ' + esc(docKey(d.name).icao) : ''} · ${d.pages} p. · ${fmtSize(d.size)}</div></div>
-      <button data-open="${d.id}">Ouvrir</button><button class="ghost" data-ren="${d.id}" title="Renommer">✎</button><button class="ghost" data-move="${d.id}" title="Changer d'espace">⇄</button><button class="del" data-del="${d.id}">Suppr.</button></li>`).join('')
+  $('#libList').innerHTML = docs.map((d) => thumbs.card(d, { open: 'data-open',
+    sub: `${folderOf(d)}${docKey(d.name) ? ' · ' + docKey(d.name).icao : ''} · ${d.pages} p. · ${fmtSize(d.size)}`,
+    actions: `<button class="ghost" data-ren="${d.id}">✎ Renommer</button><button class="ghost" data-move="${d.id}">⇄ ${srcOf(d) === 'lido' ? 'Vers Docunet' : 'Vers Lido'}</button><button class="del" data-del="${d.id}">Supprimer</button>` })).join('')
     || `<li class="muted">Aucun document${currentFolder === 'Tous' ? '' : ' dans ' + esc(currentFolder)}. Ajoute tes PDF ci-dessus.</li>`;
+  thumbs.hydrate($('#libList'));
 }
 document.addEventListener('click', async (e) => {
   const s = e.target.closest('#libSources [data-src]');
@@ -558,10 +560,11 @@ async function refreshFiches() {
   $('#ficheThemeList').innerHTML = themes.map((t) => `<option value="${esc(t)}">`).join('');
   if (ficheTheme !== 'Toutes' && !$('#ficheTheme').value) $('#ficheTheme').value = ficheTheme;
   const docs = all.filter((d) => ficheTheme === 'Toutes' || (d.folder || 'Divers') === ficheTheme);
-  $('#ficheList').innerHTML = docs.map((d) => `
-    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(d.folder || 'Divers')} · ${d.pages} p. · ${fmtSize(d.size)}</div></div>
-      <button data-fopen="${d.id}">Ouvrir</button><button class="del" data-fdel="${d.id}">Suppr.</button></li>`).join('')
+  $('#ficheList').innerHTML = docs.map((d) => thumbs.card(d, { open: 'data-fopen',
+    sub: `${d.folder || 'Divers'} · ${d.pages} p. · ${fmtSize(d.size)}`,
+    actions: `<button class="del" data-fdel="${d.id}">Supprimer</button>` })).join('')
     || '<li class="muted">Aucune fiche. Choisis un thème puis ajoute tes cours résumés (PDF, images, HTML ou texte).</li>';
+  thumbs.hydrate($('#ficheList'));
 }
 document.addEventListener('click', async (e) => {
   const th = e.target.closest('[data-ftheme]');
