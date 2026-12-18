@@ -51,3 +51,6 @@ Carte hors ligne du vol analysé dans Dispatch :
 - entrées de FIR.
 
 Le bouton « Carte hors ligne » met les 14 Mo de tuiles en cache. Ce cache est gardé lors des mises à jour. Sources et licences : voir DATA-LICENSES.md.
+
+## Mises à jour
+À chaque ouverture avec du réseau, l'appli lit `version.json`. Si la version a changé, elle se recharge toute seule une fois. La Bibliothèque et la carte hors ligne restent en place. À chaque version, mettre à jour `version.json` en même temps que les `?v=` (commande ci-dessus, qui couvre aussi les fichiers .json si on ajoute `--include=version.json`).

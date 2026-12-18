@@ -1,14 +1,14 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.1';
-import * as db from './db.js?v=0.9.1';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.1';
-import { isAvioBook } from './aviobook.js?v=0.9.1';
-import { buildPreparation } from './prep.js?v=0.9.1';
-import { renderPrep } from './render.js?v=0.9.1';
-import { openInflight } from './inflight.js?v=0.9.1';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.9.2';
+import * as db from './db.js?v=0.9.2';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.9.2';
+import { isAvioBook } from './aviobook.js?v=0.9.2';
+import { buildPreparation } from './prep.js?v=0.9.2';
+import { renderPrep } from './render.js?v=0.9.2';
+import { openInflight } from './inflight.js?v=0.9.2';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.9.1';
+export const APP_VERSION = '0.9.2';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -27,11 +27,27 @@ const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + ' Go' : b > 1e6 ? (b / 
 
 // --- Hors ligne -----------------------------------------------------------
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then((r) => {
-    
-    r.active?.postMessage('version');
-  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update().catch(() => {}));
 }
+
+// Mise à jour automatique : à chaque ouverture avec du réseau, on compare la version en ligne.
+// Si elle a changé, on vide le cache du code (jamais la Bibliothèque ni la carte) et on recharge une fois.
+async function autoUpdate() {
+  if (!navigator.onLine) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const { version } = await r.json();
+    if (!version || version === APP_VERSION) { sessionStorage.removeItem('updTried'); return; }
+    if (sessionStorage.getItem('updTried') === version) return; // une seule tentative par version
+    sessionStorage.setItem('updTried', version);
+    for (const reg of (await navigator.serviceWorker?.getRegistrations?.()) || []) await reg.unregister();
+    for (const k of (await caches?.keys?.()) || []) if (k !== 'to2go-tiles') await caches.delete(k);
+    location.replace(location.pathname + '?v=' + version);
+  } catch { /* hors ligne ou réseau lent : on garde la version en cache */ }
+}
+autoUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoUpdate(); });
 function netStatus() {
   const on = navigator.onLine;
   $('#net').textContent = on ? 'En ligne' : 'Hors ligne';
