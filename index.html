@@ -25,6 +25,7 @@
     <button data-tab="inflight">In-Flight</button>
     <button data-tab="mrc">MRC</button>
     <button data-tab="library">Bibliothèque</button>
+    <button data-tab="fiches">Fiche info</button>
     <button data-tab="settings">Réglages</button>
   </nav>
 
@@ -66,6 +67,23 @@
       <div id="libStatus" class="muted"></div>
       <ul id="libList" class="list"></ul>
       <ul id="libResults" class="list"></ul>
+    </section>
+
+    <section id="fiches" class="tab">
+      <div id="ficheThemes" class="chips"></div>
+      <div class="fiche-add">
+        <label>Thème <input id="ficheTheme" list="ficheThemeList" placeholder="ex. Météo, Performances, Cours CRM" style="width:220px"></label>
+        <datalist id="ficheThemeList"></datalist>
+      </div>
+      <label class="drop">
+        <input type="file" id="ficheInput" accept="application/pdf,image/*,.html,.htm,.md,.txt" multiple hidden>
+        <strong>Ajouter des fiches (PDF, images, HTML, texte)</strong>
+        <small>Tes cours résumés et ta doc, stockés dans l'appli et consultables hors ligne. Conservés lors des mises à jour.</small>
+      </label>
+      <input type="search" id="ficheSearch" placeholder="Rechercher dans les fiches…">
+      <div id="ficheStatus" class="muted"></div>
+      <ul id="ficheList" class="list"></ul>
+      <ul id="ficheResults" class="list"></ul>
     </section>
 
     <section id="settings" class="tab">

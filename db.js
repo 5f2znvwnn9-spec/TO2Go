@@ -63,7 +63,7 @@ export async function deleteDoc(id) {
 // Recherche plein texte simple (sans accents, insensible à la casse).
 export const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-export async function search(query, { limit = 50 } = {}) {
+export async function search(query, { limit = 50, kind = 'library' } = {}) {
   const q = norm(query.trim());
   if (q.length < 2) return [];
   const db = await open();
@@ -76,7 +76,7 @@ export async function search(query, { limit = 50 } = {}) {
       if (!c || out.length >= limit) return resolve();
       const { docId, n, text } = c.value;
       const doc = docs[docId];
-      if (doc && doc.kind === 'library') {
+      if (doc && doc.kind === kind) {
         const i = norm(text).indexOf(q);
         if (i >= 0) out.push({ doc, page: n, snippet: text.slice(Math.max(0, i - 60), i + q.length + 80), at: i - Math.max(0, i - 60), len: q.length });
       }

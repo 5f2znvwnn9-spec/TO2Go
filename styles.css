@@ -229,3 +229,7 @@ table.pt tr.grp td { background:#e9f6ec; font-weight:800; font-size:12px; }
 .ppv .tem .dot { width:26px; height:26px; min-width:26px; border-radius:50%; color:#fff; font-weight:900; display:flex; align-items:center; justify-content:center; font-size:14px; }
 .ppv .tem.hi .dot { background:#d93025; } .ppv .tem.mid .dot { background:#f29900; } .ppv .tem.lo .dot { background:#1fa84f; }
 .ppv .tag.ok { background:#c8f7d0; }
+/* 6 onglets : plus compact sur iPhone */
+@media (max-width: 700px) { nav { gap:2px; padding:6px 4px; } nav button { padding:8px 4px; font-size:12.5px; } }
+.fiche-add { margin:8px 0; }
+.fiche-add input { font-size:16px; padding:6px; border-radius:8px; border:1px solid var(--muted); background:var(--card); color:var(--fg); }

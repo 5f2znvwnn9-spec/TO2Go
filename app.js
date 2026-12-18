@@ -353,7 +353,7 @@ $('#persistBtn').addEventListener('click', async () => { await navigator.storage
 // Version visible et remise à zéro (en cas de souci de mise à jour).
 document.querySelector('#ver').textContent = APP_VERSION;
 document.querySelector('#resetBtn')?.addEventListener('click', async () => {
-  if (!confirm('Recharger la dernière version de TO2Go ? Tes documents de la Bibliothèque sont conservés.')) return;
+  if (!confirm('Recharger la dernière version de TO2Go ? Tes documents de la Bibliothèque et tes fiches sont conservés.')) return;
   for (const r of (await navigator.serviceWorker?.getRegistrations?.()) || []) await r.unregister();
   for (const k of (await caches?.keys?.()) || []) if (k !== 'to2go-tiles') await caches.delete(k);
   await db.kvSet('lastBriefing', null);
@@ -367,3 +367,73 @@ function fitMrc() {
 }
 addEventListener('resize', fitMrc);
 addEventListener('orientationchange', () => setTimeout(fitMrc, 300));
+
+// --- Fiche info : cours résumés et doc perso (stockés sur l'appareil, jamais en ligne) ------
+let ficheTheme = localStorage.getItem('ficheThemeSel') || 'Toutes';
+const textOf = async (file) => {
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return pdfToText(file, (n, t) => { $('#ficheStatus').textContent = `Indexation ${file.name} : page ${n}/${t}`; });
+  if (/^image\//.test(file.type)) return [file.name];
+  const raw = await file.text();
+  const txt = /\.html?$/i.test(file.name) ? new DOMParser().parseFromString(raw, 'text/html').body.textContent : raw;
+  return [txt.replace(/\s+\n/g, '\n')];
+};
+async function refreshFiches() {
+  const all = await db.listDocs('fiche');
+  const themes = [...new Set(all.map((d) => d.folder || 'Divers'))].sort();
+  if (ficheTheme !== 'Toutes' && !themes.includes(ficheTheme)) ficheTheme = 'Toutes';
+  $('#ficheThemes').innerHTML = ['Toutes', ...themes].map((t) => `<button data-ftheme="${esc(t)}" class="${t === ficheTheme ? 'active' : ''}">${esc(t)} <small>${all.filter((d) => t === 'Toutes' || (d.folder || 'Divers') === t).length}</small></button>`).join('');
+  $('#ficheThemeList').innerHTML = themes.map((t) => `<option value="${esc(t)}">`).join('');
+  if (ficheTheme !== 'Toutes' && !$('#ficheTheme').value) $('#ficheTheme').value = ficheTheme;
+  const docs = all.filter((d) => ficheTheme === 'Toutes' || (d.folder || 'Divers') === ficheTheme);
+  $('#ficheList').innerHTML = docs.map((d) => `
+    <li><div class="grow"><div>${esc(d.name)}</div><div class="sub">${esc(d.folder || 'Divers')} · ${d.pages} p. · ${fmtSize(d.size)}</div></div>
+      <button data-fopen="${d.id}">Ouvrir</button><button class="del" data-fdel="${d.id}">Suppr.</button></li>`).join('')
+    || '<li class="muted">Aucune fiche. Choisis un thème puis ajoute tes cours résumés (PDF, images, HTML ou texte).</li>';
+}
+document.addEventListener('click', async (e) => {
+  const th = e.target.closest('[data-ftheme]');
+  if (th) { ficheTheme = th.dataset.ftheme; localStorage.setItem('ficheThemeSel', ficheTheme); $('#ficheTheme').value = ficheTheme === 'Toutes' ? '' : ficheTheme; refreshFiches(); return; }
+  const t = e.target.closest('[data-fopen],[data-fdel]');
+  if (!t) return;
+  if (t.dataset.fopen) openFiche(t.dataset.fopen, t.dataset.page);
+  if (t.dataset.fdel && confirm('Supprimer cette fiche de l\'appli ?')) { await db.deleteDoc(t.dataset.fdel); refreshFiches(); }
+});
+async function openFiche(id, page) {
+  const blob = await db.getBlob(id);
+  const meta = (await db.listDocs('fiche')).find((d) => d.id === id);
+  // Les fichiers texte / Markdown s'ouvrent en texte brut lisible ; le reste avec son type d'origine.
+  const typed = /\.(md|txt)$/i.test(meta?.name || '') ? new Blob([await blob.text()], { type: 'text/plain;charset=utf-8' }) : blob;
+  window.open(URL.createObjectURL(typed) + (page ? `#page=${page}` : ''), '_blank');
+}
+$('#ficheInput').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  const folder = $('#ficheTheme').value.trim() || (ficheTheme !== 'Toutes' ? ficheTheme : 'Divers');
+  for (const file of files) {
+    try {
+      const pages = await textOf(file);
+      const id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(16).slice(2);
+      await db.addDoc({ id, kind: 'fiche', folder, name: file.name, size: file.size, type: file.type, pages: pages.length, added: Date.now() }, file, pages);
+    } catch (err) { $('#ficheStatus').textContent = `Échec sur ${file.name} : ${err.message}`; }
+  }
+  $('#ficheStatus').textContent = files.length ? `${files.length} fiche(s) ajoutée(s) dans ${folder}.` : '';
+  e.target.value = '';
+  navigator.storage?.persist?.();
+  ficheTheme = folder; localStorage.setItem('ficheThemeSel', folder);
+  refreshFiches();
+});
+let ficheTimer;
+$('#ficheSearch').addEventListener('input', (e) => {
+  clearTimeout(ficheTimer);
+  ficheTimer = setTimeout(async () => {
+    const q = e.target.value;
+    const hits = await db.search(q, { kind: 'fiche' });
+    $('#ficheList').style.display = q.trim().length >= 2 ? 'none' : '';
+    $('#ficheResults').innerHTML = hits.map((h) => {
+      const s = h.snippet;
+      return `<li><div class="grow"><div>${esc(h.doc.name)} · p. ${h.page}</div>
+        <div class="sub">…${esc(s.slice(0, h.at))}<mark>${esc(s.slice(h.at, h.at + h.len))}</mark>${esc(s.slice(h.at + h.len))}…</div></div>
+        <button data-fopen="${h.doc.id}" data-page="${h.page}">Ouvrir</button></li>`;
+    }).join('') || (q.trim().length >= 2 ? '<li class="muted">Aucun résultat.</li>' : '');
+  }, 250);
+});
+refreshFiches();
