@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.14';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.14';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.15';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.15';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.11.14';
+import { rwyPlan } from './rwy.js?v=0.11.15';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -252,54 +252,98 @@ function drawDynamic(P) {
   L.marker([plat, plon], { zIndexOffset: 2000, interactive: false, icon: L.divIcon({ className: 'plane', html: svg, iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(layers.plane);
   nightOverlay(P, now);
 
-  // Soleil vu de l'avion : position + niveau à chaque minute (sol avant le décollage et après l'atterrissage).
-  // Horizon abaissé par l'altitude (dip ≈ 1,76′ × √h m). Lever / coucher = bord supérieur à l'horizon apparent (−0,833°).
-  // Premières lueurs / jour / nuit noire : règle pilote ± 30 min au-delà de 30° de latitude, ± 15 min en dessous.
+  syncCtl(P);
+}
+
+// ── Soleil vu de l'avion ───────────────────────────────────────────────────────
+// Position + niveau à chaque minute (au sol avant le décollage et après l'atterrissage).
+// Horizon abaissé par l'altitude (dip ≈ 1,76′ × √h m). Lever / coucher = bord supérieur à l'horizon apparent (−0,833°).
+// Premières lueurs / jour / nuit noire : règle pilote ± 30 min au-delà de 30° de latitude, ± 15 min en dessous.
+const H0 = -0.833;
+function sunModel(P, t0) {
+  const { leg, times } = P;
+  const total = times[times.length - 1];
   const sunAt = (m) => {
     const mm = Math.max(0, Math.min(total, m));
     const [la, lo] = posAt(leg, times, mm);
     const fl = m <= 0 || m >= total ? 0 : flAt(leg, times, m);
-    const dip = 1.76 / 60 * Math.sqrt(fl * 30.48);
-    return { la, fl, e: altitude(la, lo, t0 + m * MIN) + dip };
+    return { la, lo, fl, e: altitude(la, lo, t0 + m * MIN) + 1.76 / 60 * Math.sqrt(fl * 30.48) };
   };
-  const H0 = -0.833, rises = [], sets = [];
-  let pv = sunAt(-480);
-  for (let m = -479; m <= total + 480; m++) {
+  return { total, sunAt };
+}
+function sunEvents(P, t0, from, to, step = 1) {
+  const { sunAt } = sunModel(P, t0);
+  const rises = [], sets = [];
+  let pv = sunAt(from);
+  for (let m = from + step; m <= to; m += step) {
     const cur = sunAt(m);
     if (pv.e < H0 && cur.e >= H0) rises.push({ m, ...cur });
     if (pv.e >= H0 && cur.e < H0) sets.push({ m, ...cur });
     pv = cur;
   }
+  return { rises, sets };
+}
+// Plage d'heures de décollage (±6 h autour de l'ETOT) pour laquelle l'événement a lieu en vol.
+function inFlightWindow(P, kind) {
+  const base = P.leg.etot ?? P.leg.std, total = P.times[P.times.length - 1];
+  const ok = [];
+  for (let d = -360; d <= 360; d += 5) {
+    const ev = sunEvents(P, base + d * MIN, 0, total, 2)[kind];
+    if (ev.length) ok.push(base + d * MIN);
+  }
+  return ok.length ? [ok[0], ok[ok.length - 1]] : null;
+}
+function drawSun(P) {
+  const { leg, times } = P;
+  const total = times[times.length - 1];
+  const t0 = P.takeoff;
+  const { rises, sets } = sunEvents(P, t0, -480, total + 480);
   const near = (a) => a.sort((x, y) => Math.max(0, -x.m, x.m - total) - Math.max(0, -y.m, y.m - total))[0];
-  // En vol : distance au point du log de nav le plus proche, niveau et phase (montée / croisière / descente).
+  const r = near(rises), st = near(sets);
+  const tw = (ev) => (Math.abs(ev.la) >= 30 ? 30 : 15);
   const where = (m) => {
-    if (m <= 0) return `Au sol ${leg.dep}<br><i>avant le décollage</i>`;
-    if (m >= total) return `Au sol ${leg.dest}<br><i>après l'atterrissage</i>`;
+    if (m <= 0) return `<b>au sol ${esc(leg.dep)}</b> · avant le décollage`;
+    if (m >= total) return `<b>au sol ${esc(leg.dest)}</b> · après l'atterrissage`;
     const [la, lo] = posAt(leg, times, m);
     const here = L.latLng(la, lo);
     let best = null;
     leg.navPts.forEach((p, i) => { if (!/^[A-Z0-9]{2,5}$/.test(p.id || '')) return; const d = here.distanceTo(L.latLng(p.lat, p.lon)) / 1852; if (!best || d < best.d) best = { p, i, d, t: times[i] }; });
     const fl = flAt(leg, times, m), fa = flAt(leg, times, m - 2), fb = flAt(leg, times, m + 2);
     const ph = fb > fa + 5 ? 'en montée' : fb < fa - 5 ? 'en descente' : 'en croisière';
-    const pos = best ? (best.d < 3 ? `à la verticale de ${best.p.id}` : `${Math.round(best.d)} NM ${m < best.t ? 'avant' : 'après'} ${best.p.id}`) : '';
-    return `FL${String(fl).padStart(3, '0')} ${ph}${pos ? `<br><i>${pos}</i>` : ''}`;
+    const pos = best ? (best.d < 3 ? `verticale ${best.p.id}` : `${Math.round(best.d)} NM ${m < best.t ? 'avant' : 'après'} ${best.p.id}`) : '';
+    return `<b>FL${String(fl).padStart(3, '0')}</b> ${ph}${pos ? ` · <b>${pos}</b>` : ''}`;
   };
-  const tw = (ev) => (Math.abs(ev.la) >= 30 ? 30 : 15);
-  const r = near(rises), st = near(sets);
-  const T = (m) => `<b>${Z(t0 + m * MIN)}</b>`;
-  const C = (k, m) => `<td><small>${k}</small>${T(m)}<small class="sw">${where(m)}</small></td>`;
-  P.el.querySelector('.if-info').innerHTML = `
-    <table class="pt sun2"><tbody>
-      ${r ? `<tr><td class="lab"><b>☀︎ Lever</b></td>${C('Premières lueurs', r.m - tw(r))}${C('Soleil visible', r.m)}${C('Jour', r.m + tw(r))}</tr>` : ''}
-      ${st ? `<tr><td class="lab"><b>☾ Coucher</b></td>${C('Disque disparaît', st.m)}${C('Nuit noire', st.m + tw(st))}<td></td></tr>` : ''}
-    </tbody></table>`;
-  syncCtl(P);
+  const line = (k, m) => `<div class="sun-ev"><span class="sun-k">${k}</span><span class="sun-t">${Z(t0 + m * MIN)}</span><span class="sun-w">${where(m)}</span></div>`;
+  const win = (kind, lab) => {
+    const ev = kind === 'rises' ? r : st;
+    if (ev && ev.m > 0 && ev.m < total) return '';
+    const w = inFlightWindow(P, kind);
+    return w ? `<div class="sun-hint">${lab} en vol pour un décollage entre <b>${Z(w[0])}</b> et <b>${Z(w[1])}</b></div>` : '';
+  };
+  const box = P.el.querySelector('.if-sun-res');
+  box.innerHTML = (r ? `<div class="sun-h">☀︎ Lever</div>${line('Premières lueurs', r.m - tw(r))}${line('Soleil visible', r.m)}${line('Jour', r.m + tw(r))}` : '') + win('rises', 'Lever')
+    + (st ? `<div class="sun-h">☾ Coucher</div>${line('Disque disparaît', st.m)}${line('Nuit noire', st.m + tw(st))}` : '') + win('sets', 'Coucher');
+  // Points de lever / coucher sur la carte (seulement s'ils ont lieu en vol).
+  const lay = P.layers.sun || (P.layers.sun = L.layerGroup().addTo(P.map));
+  lay.clearLayers();
+  [[r, '☀︎', 'Lever'], [st, '☾', 'Coucher']].forEach(([ev, ic, lab]) => {
+    if (!ev || ev.m <= 0 || ev.m >= total) return;
+    const [la, lo] = posAt(leg, times, ev.m);
+    L.marker([la, lo], { zIndexOffset: 1500, icon: L.divIcon({ className: 'sun-mk', html: `<span>${ic}</span><b>${lab} ${Z(t0 + ev.m * MIN)} · FL${String(flAt(leg, times, ev.m)).padStart(3, '0')}</b>`, iconSize: null, iconAnchor: [12, 12] }) }).addTo(lay);
+  });
+  const base = leg.etot ?? leg.std;
+  const sl = P.el.querySelector('.sun-to');
+  if (document.activeElement !== sl) sl.value = Math.round((t0 - base) / MIN);
+  P.el.querySelector('.sun-to-v').textContent = `${Z(t0)}${t0 === base ? ' (ETOT)' : ''}`;
 }
 
 function buildPanel(leg, i, n) {
   const el = document.createElement('div');
   el.className = 'if-panel';
   el.innerHTML = `<div class="legh">${n > 1 ? (i === 0 ? 'ALLER' : i === n - 1 ? 'RETOUR' : 'LEG ' + (i + 1)) + ' · ' : ''}${esc(leg.flight)} · ${esc(leg.dep)} → ${esc(leg.dest)}</div>
+    <div class="if-sun ppv"><div class="sun-top"><b>LEVER / COUCHER DU SOLEIL</b><label>Décollage <b class="sun-to-v"></b></label></div>
+      <input class="sun-to" type="range" min="-360" max="360" step="5" value="0">
+      <div class="if-sun-res"></div></div>
     <div class="legh sub">Carte de route</div>
     <div class="if-bar"><label>Décollage (Z) <input class="if-to" type="time"></label>
       <button class="small if-live" title="Position estimée à l'heure actuelle (décollage + temps du log de nav)">⏱ Maintenant</button>
@@ -307,7 +351,7 @@ function buildPanel(leg, i, n) {
     <div class="if-bar"><input class="if-slider" type="range" min="0" step="1" value="0"><span class="if-now"></span></div>
     <div class="if-map"></div>
     ${CHARTS.map(([k]) => `<div class="if-chart if-sigwx" data-kind="${k}"></div>`).join('')}
-    <div class="if-info ppv"></div>`;
+`;
   document.getElementById('ifPanels').appendChild(el);
   const { map, layers } = initMap(el.querySelector('.if-map'));
   const P = { el, map, layers, leg, times: routeTimes(leg), takeoff: leg.etot ?? leg.std, offset: 0 };
@@ -315,10 +359,15 @@ function buildPanel(leg, i, n) {
   el.addEventListener('change', (e) => {
     if (!e.target.classList.contains('if-to') || !e.target.value) return;
     const [h, m] = e.target.value.split(':').map(Number);
-    const d = new Date(leg.etot ?? leg.std); d.setUTCHours(h, m, 0, 0); P.takeoff = d.getTime(); drawStatic(P); drawDynamic(P); drawCharts(P);
+    const d = new Date(leg.etot ?? leg.std); d.setUTCHours(h, m, 0, 0); P.takeoff = d.getTime(); drawStatic(P); drawDynamic(P); drawCharts(P); drawSun(P);
   });
   let raf = 0;
   el.addEventListener('input', (e) => {
+    if (e.target.classList.contains('sun-to')) {
+      P.takeoff = (leg.etot ?? leg.std) + +e.target.value * MIN;
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { drawStatic(P); drawDynamic(P); drawCharts(P); drawSun(P); });
+      return;
+    }
     if (!e.target.classList.contains('if-slider')) return;
     P.live = false; el.querySelector('.if-live').classList.remove('on'); P.offset = +e.target.value;
     cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { drawDynamic(P); drawCharts(P); });
@@ -339,7 +388,7 @@ function buildPanel(leg, i, n) {
     P.swKind = 'CAPTURE '; swBox.dataset.shown = ''; drawChart(P, 'sigwx');
   });
   map.on('zoomend', () => { drawStatic(P); drawDynamic(P); });
-  drawStatic(P); drawDynamic(P); drawCharts(P);
+  drawStatic(P); drawDynamic(P); drawCharts(P); drawSun(P);
   setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(leg.navPts.map((p) => [p.lat, p.lon])).pad(0.25)); }, 50);
   return P;
 }
