@@ -1,6 +1,6 @@
 // Service worker : réseau d'abord quand il y en a (mises à jour immédiates),
 // cache sinon (hors ligne). Changer VERSION à chaque mise à jour.
-const VERSION = 'to2go-v0.8.0';
+const VERSION = 'to2go-v0.8.1';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'db.js', 'briefing.js', 'aviobook.js', 'prep.js', 'render.js', 'airports.js', 'manifest.webmanifest',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',

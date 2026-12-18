@@ -1,13 +1,13 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.8.0';
-import * as db from './db.js?v=0.8.0';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.8.0';
-import { isAvioBook } from './aviobook.js?v=0.8.0';
-import { buildPreparation } from './prep.js?v=0.8.0';
-import { renderPrep } from './render.js?v=0.8.0';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.8.1';
+import * as db from './db.js?v=0.8.1';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.8.1';
+import { isAvioBook } from './aviobook.js?v=0.8.1';
+import { buildPreparation } from './prep.js?v=0.8.1';
+import { renderPrep } from './render.js?v=0.8.1';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.8.0';
+export const APP_VERSION = '0.8.1';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -63,31 +63,60 @@ async function pdfToText(file, onProgress) {
   return pages;
 }
 
-// --- Briefing -------------------------------------------------------------
+// --- Dispatch : dossiers chargés, puis bouton « Analyser » ------------------
+let loaded = [];
+const legLabel = (d) => {
+  const m = /\b(TO\d{3,4}[A-Z]?)\s+>>\s+([A-Z]{4})\s+>>\s+([A-Z]{4})/.exec(d.pages.slice(0, 3).join('\n'));
+  return m ? `${m[1]} · ${m[2]} → ${m[3]}` : d.fileName;
+};
+function renderLoaded() {
+  const box = $('#loadedOut');
+  if (!loaded.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="card loaded"><h3>Dossiers chargés</h3><ul class="list">${loaded.map((d, i) => `<li><div class="grow"><b>${esc(legLabel(d))}</b><div class="sub">${esc(d.fileName)} · ${d.pages.length} p.</div></div><button data-unload="${i}">Retirer</button></li>`).join('')}</ul>
+    <button id="analyseBtn" class="primary">Analyser${loaded.length > 1 ? ` les ${loaded.length} vols` : ' le vol'}</button>
+    <small class="muted">Ajoute le dossier retour avant d'analyser pour avoir le fuel et le FMS du retour.</small></div>`;
+}
+$('#loadedOut').addEventListener('click', async (e) => {
+  const u = e.target.closest('[data-unload]');
+  if (u) { loaded.splice(+u.dataset.unload, 1); await db.kvSet('loadedDossiers', loaded); renderLoaded(); return; }
+  if (e.target.closest('#analyseBtn')) analyse();
+});
 $('#dossierInput').addEventListener('change', async (e) => {
   const files = [...e.target.files];
   if (!files.length) return;
-  const out = $('#briefingOut');
-  out.innerHTML = '<p class="muted">Lecture du dossier…</p>';
+  const box = $('#loadedOut');
   try {
-    const dossiers = [];
     for (const [i, file] of files.entries()) {
-      const pages = await pdfToText(file, (n, t) => { out.innerHTML = `<p class="muted">Lecture ${files.length > 1 ? `du dossier ${i + 1}/${files.length}, ` : ''}page ${n}/${t}…</p>`; });
-      dossiers.push({ fileName: file.name, pages });
+      const pages = await pdfToText(file, (n, t) => { box.innerHTML = `<p class="muted">Lecture ${files.length > 1 ? `du dossier ${i + 1}/${files.length}, ` : ''}page ${n}/${t}…</p>`; });
+      const d = { fileName: file.name, pages };
+      const k = legLabel(d);
+      loaded = loaded.filter((x) => legLabel(x) !== k);
+      loaded.push(d);
     }
-    out.innerHTML = '<p class="muted">Préparation du briefing…</p>';
+    await db.kvSet('loadedDossiers', loaded);
+  } catch (err) { showError(err, 'lecture du dossier'); }
+  renderLoaded();
+  e.target.value = '';
+});
+async function analyse() {
+  const out = $('#briefingOut');
+  out.innerHTML = '<p class="muted">Analyse en cours…</p>';
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    const dossiers = loaded;
     const b = dossiers.every((d) => isAvioBook(d.pages.join('\n')))
       ? buildPreparation(dossiers, commuteOpts())
-      : buildBriefing(dossiers.flatMap((d) => d.pages), files.map((f) => f.name).join(' + '));
+      : buildBriefing(dossiers.flatMap((d) => d.pages), dossiers.map((f) => f.fileName).join(' + '));
     if (!b) throw new Error('Aucun vol reconnu dans ce dossier.');
     renderBriefing(b);
     await db.kvSet('lastBriefing', b);
+    out.scrollIntoView({ behavior: 'smooth' });
   } catch (err) {
-    out.innerHTML = `<div class="card"><h3>Préparation impossible</h3><p class="muted">${esc(err.message)}</p></div>`;
-    showError(err, 'préparation');
+    out.innerHTML = `<div class="card"><h3>Analyse impossible</h3><p class="muted">${esc(err.message)}</p></div>`;
+    showError(err, 'analyse');
   }
-  e.target.value = '';
-});
+}
+db.kvGet('loadedDossiers').then((d) => { loaded = d || []; renderLoaded(); }).catch(() => {});
 
 const dash = (v) => (v == null || v === '' ? '—' : esc(v));
 const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead>

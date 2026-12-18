@@ -1,8 +1,8 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.8.0';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.8.0';
-import { abeam } from './airports.js?v=0.8.0';
+import * as AB from './aviobook.js?v=0.8.1';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.8.1';
+import { abeam } from './airports.js?v=0.8.1';
 
 const H = 3600e3;
 const MIN = 60e3;
