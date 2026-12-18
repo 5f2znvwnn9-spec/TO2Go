@@ -1,8 +1,8 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.8.0';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.8.0';
-import { abeam } from './airports.js?v=0.8.0';
+import * as AB from './aviobook.js?v=0.9.0';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.9.0';
+import { abeam } from './airports.js?v=0.9.0';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -421,7 +421,7 @@ export function buildPreparation(dossiers, opts = {}) {
   return {
     version: 4, source: 'AvioBook', createdAt: new Date().toISOString(),
     files: dossiers.map((d) => d.fileName), pages: dossiers.reduce((a, d) => a + d.pages.length, 0),
-    legs: all.map(({ wx, notams: _n, names, station: _s, outstations: _o, messages, nav, ...l }) => ({ ...l, tropo: nav?.tropo ?? null, tocTemp: nav?.tocTemp ?? null })),
+    legs: all.map(({ wx, notams: _n, names, station: _s, outstations: _o, messages, nav, ...l }) => ({ ...l, tropo: nav?.tropo ?? null, tocTemp: nav?.tocTemp ?? null, navPts: nav?.pts || [], tte: nav?.tte || {} })),
     wxByLeg: Object.fromEntries(Object.entries(wxByLeg).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([r, x]) => [r, x && { ...x, hz: [...x.hz.values()], groups: undefined }]))])),
     notams: notamsSorted, company, tem, fuel, station, outstations, notices, enroute: enr, report: legs[0].report,
     tzLine: uniq(tzLine).join(' · '),
