@@ -84,7 +84,8 @@ export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], 
   const hwR = w && w.dir != null && hdgR != null ? hw(w.dir, w.gust || w.kt, hdgR) : null;
   const tl = hwR != null && hwR < -1 ? Math.round(-hwR) : null;
   const len = lenFt ? Math.round(lenFt * 0.3048 / 10) * 10 : null;
-  return { lens, rwy, src: ofpRwy && closed.has(ofpRwy) ? 'notam' : src, ofpClosed: ofpRwy && closed.has(ofpRwy) ? ofpRwy : null, len, tl, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
+  const xw = w && w.dir != null && hdgR != null ? Math.round(Math.abs((w.gust || w.kt) * Math.sin(((w.dir - hdgR) * Math.PI) / 180))) : null;
+  return { lens, rwy, xw, src: ofpRwy && closed.has(ofpRwy) ? 'notam' : src, ofpClosed: ofpRwy && closed.has(ofpRwy) ? ofpRwy : null, len, tl, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
 }
 
 // ---------------------------------------------------------------- ATIS collé (prioritaire sur la piste calculée)

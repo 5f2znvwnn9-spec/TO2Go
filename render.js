@@ -1,8 +1,8 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.23';
-import { atisRwy, withAtis } from './rwy.js?v=0.11.23';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.24';
+import { atisRwy, withAtis } from './rwy.js?v=0.11.24';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -123,7 +123,7 @@ export function renderPrep(b, adName = (x) => x) {
 
   // Tuiles
   const tiles = `<div class="tiles">
-    <div class="tile fuel"><small>FUEL</small><table><tr><th></th><th>Mini (OFP)</th><th>Proposé</th></tr>
+    <div class="tile fuel"><small>FUEL</small><table><tr><th></th><th>Bloc OFP</th><th>Proposé</th></tr>
       ${cols.map((l, i) => `<tr><td>${i ? 'Retour' : 'Aller'}</td><td>${l.partial ? `<small>bloc prévu ${kg(l.fuel?.block)}</small>` : kg(b.fuel[l.flight]?.mini)}</td><td>${l.partial ? '<small class="nf">OFP retour à charger</small>' : `<b class="big2">${kg(b.fuel[l.flight]?.proposed)}</b>`}</td></tr>`).join('')}</table></div>
     <div class="tile"><small>🏠 DÉPART MAISON · ${esc(b.commuteLabel)} ${b.commute} min</small><b class="big2">${fmtLT(b.leaveHome, A.dep)} LT</b>
       <div class="ckin">Check-in PPV <b>${fmtLT(b.showUp, A.dep)} LT</b></div></div>
@@ -238,13 +238,20 @@ export function renderPrep(b, adName = (x) => x) {
 
   // 10 · FUEL
   const fuel = sec(10, 'FUEL', 'chapitre clé') + table([
-    row('Fuel prévu', (l) => (l.partial ? `<b class="big3">${kg(l.fuel?.block)} kg</b>` : `<b class="big3">${kg(l.fuel?.tof)} kg</b>`)),
+    row('Fuel prévu', (l) => `<b class="big3">${kg(l.partial ? l.fuel?.block : b.fuel[l.flight]?.mini ?? l.fuel?.block)} kg</b>`),
     row('Fuel proposé', (l) => { const f = b.fuel[l.flight]; return f?.proposed ? `<b class="huge">${kg(f.proposed)} kg</b>${f.add ? ` <span class="tag warn">+${kg(f.add)} kg</span>` : ' <span class="tag ok">= OFP</span>'}` : NF; }),
     row('Menaces', (l) => {
       const f = b.fuel[l.flight];
       if (!f?.threats) return f?.reason ? esc(f.reason) : esc((f?.lines || []).join(' '));
       return f.threats.length ? f.threats.map((t) => `<div class="fthr ${LEVEL[t.level] || 'lo'}"><b>${esc(t.title)}</b>${t.kg ? ` <span class="tag warn">+${kg(t.kg)} kg</span>` : ''}<div>${esc(t.why)}</div></div>`).join('')
         : '<div class="fthr lo"><b>Aucune menace carburant identifiée</b><div>Carburant OFP suffisant.</div></div>';
+    }),
+    row('Ajouts', (l) => {
+      const f = b.fuel[l.flight], F = l.fuel || {};
+      if (!f?.mini || l.partial) return '';
+      const parts = [F.trip && `trip ${kg(F.trip)}`, F.cont && `CONT ${kg(F.cont)}`, F.altn && `ALTN ${esc(l.altn || '')} ${kg(F.altn)}`, F.final && `final ${kg(F.final)}`, F.extra && `extra ${kg(F.extra)}`, F.taxi && `taxi ${kg(F.taxi)}`].filter(Boolean);
+      const adds = (f.threats || []).filter((t) => t.kg);
+      return `<div class="fadd">OFP ${parts.join(' · ')} = <b>${kg(f.mini)}</b></div>${adds.map((t) => `<div class="fadd">+ ${kg(t.kg)} : ${esc(t.title)}</div>`).join('')}${f.round ? `<div class="fadd">+ ${kg(f.round)} : arrondi</div>` : ''}<div class="fadd"><b>= ${kg(f.proposed)} kg au bloc</b></div>`;
     }),
   ], H);
 
@@ -273,7 +280,7 @@ export function renderPrep(b, adName = (x) => x) {
     const dep = W[l.flight]?.dep, dest = W[l.flight]?.dest;
     const fl = crzFl(l);
     const tim = (x) => (x ? String(x).replace(':', '') : null);
-    const block = f.proposed ? f.proposed + (F.taxi || 0) : F.block;
+    const block = f.proposed || F.block;
     const dp = withAtis(l.dest, dest?.plan);
     const appr = dp?.rwy ? `${apchShort(dp.apch) || ''}${dp.rwy}` : l.arrRwy ? `RWY ${l.arrRwy}` : null;
     const depRwyF = withAtis(l.dep, { rwy: l.depRwy }, true)?.rwy || l.depRwy;

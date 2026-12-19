@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.11.23';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.23';
-import { abeam } from './airports.js?v=0.11.23';
-import { rwyPlan } from './rwy.js?v=0.11.23';
+import * as AB from './aviobook.js?v=0.11.24';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.24';
+import { abeam } from './airports.js?v=0.11.24';
+import { rwyPlan } from './rwy.js?v=0.11.24';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -368,16 +368,31 @@ function buildTem(legs, wxByLeg, notams) {
 // ---------------------------------------------------------------- carburant : choix sous l'angle des menaces (TEM)
 // Chaque menace identifiée a un effet carburant chiffré à partir de l'OFP :
 // attente = consommation de la réserve finale (FINAL / 30 min), roulage = TAXI de l'OFP, LVP = Manex A 08-01-07 ligne 1 (+300 kg).
-function fuelChoice(leg, W, notams = {}, tafs = {}) {
+export function fuelChoice(leg, W, notams = {}, tafs = {}, planFn = null) {
   const f = leg.fuel || {};
-  const mini = f.tof ?? null;
-  if (!mini) return { mini: null, proposed: null, threats: [], lines: ['Plan TOF non trouvé dans l\'OFP.'] };
+  // Base = BLOCK de l'OFP (comme le briefing PPV) ; repli : PLN TOF + TAXI.
+  const mini = f.block ?? (f.tof != null ? f.tof + (f.taxi || 0) : null);
+  if (!mini) return { mini: null, proposed: null, threats: [], lines: ['BLOCK non trouvé dans l\'OFP.'] };
   const perMin = f.final ? f.final / 30 : 70; // kg/min en attente (réserve finale = 30 min)
   const kgMin = (m) => Math.round(perMin * m / 10) * 10;
   const threats = [];
   const T = (level, title, why, kg = 0) => threats.push({ level, title, why, kg });
   const dep = W?.dep, dest = W?.dest, altn = W?.altn;
   const toks = (w) => (w?.groups || []).flatMap((g) => g.wx);
+  // Charge réelle plus forte que l'OFP : ZFW attendue = BASIC WEIGHT + équipage (≈ 510 kg) + PAX × 88 kg
+  // (calé sur TO7998/TO7999). Effet trip d'après les lignes « ZFW … : PLN TOF … » de l'OFP (≈ 60 kg/t).
+  const paxN = parseInt(leg.pax, 10);
+  if (paxN && leg.basicWeight && leg.zfw) {
+    const zExp = +leg.basicWeight + 510 + paxN * 88;
+    const dz = zExp - leg.zfw;
+    if (dz >= 1000) {
+      const s1 = (leg.zfwSens || []).find((x) => x.zfw > leg.zfw);
+      const rate = s1 && f.tof ? Math.max(30, Math.min(100, (s1.tof - f.tof) / ((s1.zfw - leg.zfw) / 1000))) : 60;
+      const seats = /A20N|A320/.test(leg.type || 'A20N') ? 186 : null;
+      const t = (dz / 1000).toFixed(1).replace('.', ',');
+      T('élevé', `Avion plus chargé que l'OFP (ZFW +${t} t)`, `${paxN} PAX au dossier${seats && paxN > seats ? ` pour ${seats} sièges (surbooking à régler avec l'escale)` : ''} : ZFW ≈ ${(zExp / 1000).toFixed(1).replace('.', ',')} t contre ${(leg.zfw / 1000).toFixed(1).replace('.', ',')} t dans l'OFP. Trip plus fort, OptiClimb à revoir.`, Math.round(dz / 1000 * rate / 5) * 5);
+    }
+  }
   // LVP au départ (Manex A 08-01-07, ligne 1) : visibilité ≤ 800 m ou plafond ≤ 200 ft au TAF vers l'ETOT.
   const lowTok = toks(dep).filter((x) => (/^\d{4}$/.test(x) && +x <= 800) || (/^(BKN|OVC|VV)(\d{3})$/.test(x) && +x.slice(-3) <= 2));
   if (lowTok.length) T('élevé', `LVP possibles au départ ${leg.dep}`, `TAF ${uniq(lowTok).join(' ')} vers l'ETOT : attente au sol et roulage LVP (Manex A 08-01-07, ligne 1).`, 300);
@@ -392,7 +407,19 @@ function fuelChoice(leg, W, notams = {}, tafs = {}) {
   if (hz.has('ts')) T('élevé', `Orages / CB à l'arrivée ${leg.dest}`, 'TAF avec TS ou CB vers l\'ETA. Contournements et attente probables. Manex A 08-01-07, ligne 4.', 500);
   if (lvpDest) T('élevé', `LVP possibles à l'arrivée ${leg.dest}`, `TAF ${visMin < 9999 ? visMin + ' m' : 'brouillard / plafond bas'} vers l'ETA. Attente et approche LVP probables. Manex A 08-01-07, ligne 3 (minimum).`, 1000);
   else if (destBad.length && !hz.has('ts')) T('élevé', `Arrivée dégradée à ${leg.dest} (${destBad.map((k) => hz.get(k).toLowerCase()).join(', ')})`, 'Attente probable à l\'ETA. Prévoir 15 min.', kgMin(15));
-  else if (hz.has('gust')) T('modéré', `Rafales à l'arrivée ${leg.dest}`, 'Approche plus exigeante, remise de gaz possible. Pas de ligne de la matrice.', 0);
+  // Remise de gaz / 2e approche (+350 kg, comme le briefing PPV) : rafales ≥ 25 kt, traversier ≥ 15 kt,
+  // vent arrière ≥ 10 kt, ou approche de non-précision de nuit (ILS HS).
+  const dp = dest?.plan || {};
+  const etaN = leg.eta ?? leg.sta;
+  const gustKt = Math.max(0, ...dTok.map((x) => +((/^(?:\d{3}|VRB)\d{2,3}G(\d{2,3})KT$/.exec(x) || [])[1] || 0)));
+  const ga = [
+    hz.has('gust') && `rafales ${gustKt || '≥ 25'} kt`,
+    dp.xw >= 15 && `traversier ${dp.xw} kt en ${dp.rwy}`,
+    dp.tl >= 10 && `vent arrière ${dp.tl} kt en ${dp.rwy}`,
+    /ILS HS/.test(dp.apch || '') && etaN && isNight(leg.dest, etaN) && `${dp.apch.split(' (')[0]} de nuit`,
+  ].filter(Boolean);
+  const goAround = !hz.has('ts') && !lvpDest && ga.length > 0;
+  if (goAround) T('élevé', `Remise de gaz possible à ${leg.dest}`, `${ga.join(', ')} vers l'ETA${dp.windTxt ? ` (vent ${dp.windTxt})` : ''} : prévoir une 2e approche.`, 350);
   // Brouillard du soir à Orly : menace retenue dès 3 indices.
   const etaZ = leg.eta ?? leg.sta;
   if (leg.dest === 'LFPO' && !lvpDest && etaZ && new Date(etaZ).getUTCHours() >= 15) {
@@ -417,19 +444,25 @@ function fuelChoice(leg, W, notams = {}, tafs = {}) {
   // prendre le premier dégagement de l'ALTERNATE SUMMARY qui en est épargné, au carburant de l'OFP.
   const altHz = altn?.hz || new Map();
   let altDone = false;
-  const same = (hz.has('gust') && altHz.has('gust')) || (lvpDest && ['fg', 'vis', 'ceil'].some((k) => altHz.has(k))) || (hz.has('ts') && altHz.has('ts'));
+  const altXw = altn?.plan?.xw ?? 0;
+  const windy = hz.has('gust') || goAround;
+  const same = (windy && (altHz.has('gust') || altXw >= 20)) || (lvpDest && ['fg', 'vis', 'ceil'].some((k) => altHz.has(k))) || (hz.has('ts') && altHz.has('ts'));
   if (same && f.altn && (leg.altOpts || []).length) {
     const t1 = (leg.eta ?? leg.sta) + 0.5 * H;
     const ok = leg.altOpts.filter((o) => o.ad !== leg.altn && o.fuel > f.altn).find((o) => {
       const taf = tafs[o.ad]?.taf;
       if (!taf) return false;
-      const hzO = hazardsOf(tafWindow(taf, monthMin(t1 - H), monthMin(t1 + H)).flatMap((g) => g.wx));
-      return !['gust', 'ts', 'fg', 'vis', 'ceil'].some((k) => hzO.has(k));
+      const gr = tafWindow(taf, monthMin(t1 - H), monthMin(t1 + H));
+      const hzO = hazardsOf(gr.flatMap((g) => g.wx));
+      if (['ts', 'fg', 'vis', 'ceil'].some((k) => hzO.has(k))) return false;
+      // Vent : épargné si le traversier de base reste < 20 kt sur la meilleure piste (Lyon 16012 en 17L).
+      const pO = planFn ? planFn(o.ad, o.rwy || null, groupsText(gr), [], true) : null;
+      return pO && pO.xw != null ? pO.xw < 20 : !hzO.has('gust');
     });
     if (ok) {
       altDone = true;
       const d = ok.fuel - f.altn;
-      T('élevé', `Dégagement ${leg.altn} dans la même météo que ${leg.dest}`, `${leg.altn} touché par ${[...altHz.values()].join(', ').toLowerCase()}. ${ok.ad} épargné au TAF : ${ok.fuel.toLocaleString('fr-FR')} kg au lieu de ${f.altn.toLocaleString('fr-FR')} (OFP, ALTERNATE SUMMARY).`, Math.ceil(d / 50) * 50);
+      T('élevé', `Dégagement ${leg.altn} dans la même météo que ${leg.dest}`, `${leg.altn} touché par ${[altXw >= 20 && `traversier ${altXw} kt`, ...altHz.values()].filter(Boolean).join(', ').toLowerCase()}. ${ok.ad} épargné au TAF : ${ok.fuel.toLocaleString('fr-FR')} kg au lieu de ${f.altn.toLocaleString('fr-FR')} (OFP, ALTERNATE SUMMARY).`, Math.ceil(d / 50) * 50);
     }
   }
   const altBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => altn?.hz?.has(k));
@@ -440,9 +473,11 @@ function fuelChoice(leg, W, notams = {}, tafs = {}) {
   if (leg.turnMin != null && leg.turnMin <= 40) T('faible', `Escale courte à ${leg.dest} (${leg.turnMin} min)`, 'Le carburant du retour se décide avant le départ : avoir le chiffre en tête dès l\'arrivée.', 0);
   if (f.tankering) T('faible', 'Tankering prévu par l\'OFP', `${f.tankering} kg déjà inclus dans l'OFP.`, 0);
   threats.sort((a, b) => LVL[a.level] - LVL[b.level]);
-  const add = Math.ceil(threats.reduce((a, t) => a + t.kg, 0) / 50) * 50;
+  const sum = threats.reduce((a, t) => a + t.kg, 0);
+  const proposed = sum ? Math.ceil((mini + sum) / 100) * 100 : mini;
+  const add = proposed - mini, round = add - sum;
   const reason = threats.length ? threats.filter((t) => t.kg).map((t) => `${t.title} +${t.kg} kg`).join(' ; ') || 'Menaces sans effet carburant direct' : 'Aucune menace carburant identifiée : carburant OFP suffisant';
-  return { mini, proposed: mini + add, add, threats, reason, lines: [], block: f.block ?? null, taxi: f.taxi ?? null };
+  return { mini, proposed, add, round, threats, reason, lines: [], block: f.block ?? null, taxi: f.taxi ?? null, ofp: f };
 }
 
 // ---------------------------------------------------------------- turbulence (briefing PNC)
@@ -572,12 +607,18 @@ export function buildPreparation(dossiers, opts = {}) {
   for (const v of Object.values(notams)) v.list.sort((a, b) => weight(b) - weight(a));
   const notamsSorted = Object.fromEntries(Object.entries(notams).sort(([, a], [, b]) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role)));
 
+  const linesOf = (ad) => (notams[ad]?.list || []).map((n) => n.line.txt);
+  const plan = (ad, ofpRwy, wxText, cat, arr = true) => rwyPlan(ad, { ofpRwy, wxText, cat, lines: linesOf(ad), ap: opts.ap, arr });
+  for (const v of Object.values(wxByLeg)) for (const x of Object.values(v)) if (x) x.plan = plan(x.ad, x.rwy, x.tafWin || x.metar, x.cat || [], x.role !== 'Départ');
   const tem = buildTem(all, wxByLeg, notams);
   const fuel = Object.fromEntries(all.map((l) => [l.flight, l.partial
     ? { mini: null, proposed: null, lines: [`OFP du ${l.flight} non chargé : bloc prévu ${l.fuel?.block ? l.fuel.block.toLocaleString('fr-FR') + ' kg' : 'non trouvé'} (dossier aller). Charger son dossier pour le calcul.`] }
-    : fuelChoice(l, wxByLeg[l.flight], notams, tafs)]));
+    : fuelChoice(l, wxByLeg[l.flight], notams, tafs, plan)]));
   // Les menaces carburant fortes (matrice 08-01-07) ont aussi leur ligne TEM avec la mitigation.
   const MIT = [
+    [/^Avion plus chargé/, (l, t) => `Faire refaire l'OFP par le Dispatch avec la ZFW réelle ; vérifier l'OptiClimb (vitesses, niveaux) ; à défaut emporter +${t.kg} kg`],
+    [/^Remise de gaz/, (l, t) => `Emporter +${t.kg} kg (une 2e approche) ; briefer la remise de gaz, les limites de vent et le windshear ; décider tôt du dégagement ${l.altn || ''}`],
+    [/^Dégagement .* dans la même météo/, (l, t) => `Prendre l'ALTN épargné de l'OFP (+${t.kg} kg) ; le faire mettre dans l'OFP ; garder ${l.altn || ''} en secours`],
     [/^Orages/, (l, t) => `Emporter +${t.kg} kg (ligne 4) ; contourner au radar ; briefer la remise de gaz et le dégagement ${l.altn || ''}`],
     [/^LVP possibles à l'arrivée|^Brouillard du soir/, (l, t) => `Emporter +${t.kg} kg minimum (ligne 3) ; briefer LVP et CAT II/III ; +350 kg par tranche de 10 min de retard (ligne 5) ; vérifier ALTN ${l.altn || ''}`],
   ];
@@ -595,9 +636,6 @@ export function buildPreparation(dossiers, opts = {}) {
   const notices = Object.fromEntries(ads.map((ad) => [ad, uniq(legs.flatMap((l) => l.messages)).filter((m) => cityWords(ad).some((w) => m.title.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(w)))]));
 
   const enr = Object.fromEntries(legs.map((l) => [l.flight, enroute(l, tafs)]));
-  const linesOf = (ad) => (notams[ad]?.list || []).map((n) => n.line.txt);
-  const plan = (ad, ofpRwy, wxText, cat, arr = true) => rwyPlan(ad, { ofpRwy, wxText, cat, lines: linesOf(ad), ap: opts.ap, arr });
-  for (const v of Object.values(wxByLeg)) for (const x of Object.values(v)) if (x) x.plan = plan(x.ad, x.rwy, x.tafWin || x.metar, x.cat || [], x.role !== 'Départ');
   for (const e of Object.values(enr)) for (const r of e.rows) r.plan = plan(r.ad, null, r.tafWin, r.cat);
   const first = all[0], last = all[all.length - 1];
   const commute = opts.commuteMin ?? 40;
