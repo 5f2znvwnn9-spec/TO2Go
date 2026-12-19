@@ -1,18 +1,18 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.19';
-import * as thumbs from './thumbs.js?v=0.11.19';
-import * as db from './db.js?v=0.11.19';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.19';
-import { isAvioBook } from './aviobook.js?v=0.11.19';
-import { buildPreparation } from './prep.js?v=0.11.19';
-import { renderPrep } from './render.js?v=0.11.19';
-import { openInflight } from './inflight.js?v=0.11.19';
-import * as drive from './drive.js?v=0.11.19';
-import * as sync from './sync.js?v=0.11.19';
-import { openViewer } from './viewer.js?v=0.11.19';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.20';
+import * as thumbs from './thumbs.js?v=0.11.20';
+import * as db from './db.js?v=0.11.20';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.20';
+import { isAvioBook } from './aviobook.js?v=0.11.20';
+import { buildPreparation } from './prep.js?v=0.11.20';
+import { renderPrep } from './render.js?v=0.11.20';
+import { openInflight } from './inflight.js?v=0.11.20';
+import * as drive from './drive.js?v=0.11.20';
+import * as sync from './sync.js?v=0.11.20';
+import { openViewer } from './viewer.js?v=0.11.20';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.11.19';
+export const APP_VERSION = '0.11.20';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -678,3 +678,17 @@ const autoSync = () => { if (localStorage.getItem('syncAuto') !== '0') runSync()
 window.addEventListener('online', autoSync);
 setTimeout(autoSync, 4000);
 setInterval(autoSync, 30 * 60e3);
+
+// Briefing PNC : cocher les phases où la SIGWX montre de la turbulence (gardé par vol sur l'appareil).
+document.addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-turb]');
+  if (!c) return;
+  const key = 'turb:' + c.dataset.turb;
+  let man = [];
+  try { man = JSON.parse(localStorage.getItem(key) || '[]'); } catch { man = []; }
+  man = man.includes(c.dataset.ph) ? man.filter((x) => x !== c.dataset.ph) : [...man, c.dataset.ph];
+  localStorage.setItem(key, JSON.stringify(man));
+  const y = scrollY;
+  const b = await db.kvGet('lastBriefing'); if (b && b.version === 4) renderBriefing(b);
+  scrollTo(0, y);
+});

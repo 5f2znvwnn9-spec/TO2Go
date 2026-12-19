@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.19';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.19';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.20';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.20';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.11.19';
+import { rwyPlan } from './rwy.js?v=0.11.20';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -230,10 +230,13 @@ function drawStatic(P) {
   const logons = cpdlcTable();
   P.entries = firEntries(leg, times);
   P.logons = logons;
-  P.entries.slice(1).forEach((e) => {
+  // Une bulle par FIR traversée, première connexion (FIR de départ) comprise : juste le code CPDLC.
+  // Code = logon saisi dans Réglages s'il existe, sinon l'indicatif OACI de la FIR (ex. LFFF Paris).
+  P.entries.forEach((e) => {
     if (!e.id) return;
-    L.marker([e.lat, e.lon], { icon: L.divIcon({ className: 'fir-bubble', html: `<span>${esc(e.id)}<br>${logons[e.id] ? 'CPDLC <b>' + esc(logons[e.id]) + '</b>' : 'CPDLC ?'}</span>`, iconSize: null }) })
-      .bindPopup(`<b>Entrée FIR ${esc(e.id)}</b> ${esc(e.name)}<br>≈ ${Z(t0 + e.min * MIN)}<br>${logons[e.id] ? `CPDLC : logon <b>${esc(logons[e.id])}</b>` : 'CPDLC : à renseigner dans Réglages > Logons CPDLC (manuel de route)'}`).addTo(layers.firIn);
+    const code = logons[e.id] || String(e.id).split(/[-_]/)[0];
+    L.marker([e.lat, e.lon], { icon: L.divIcon({ className: 'fir-bubble', html: `<span><b>${esc(code)}</b></span>`, iconSize: null }) })
+      .bindPopup(`<b>CPDLC ${esc(code)}</b><br>${esc(e.name)}<br>${e.min ? 'Entrée ≈ ' : 'Au décollage ≈ '}${Z(t0 + e.min * MIN)}`).addTo(layers.firIn);
   });
 }
 
