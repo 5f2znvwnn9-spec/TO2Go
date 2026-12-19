@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.21';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.22';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -50,6 +50,29 @@ const tafMarked = (w) => (w.tafSeg?.length ? w.tafSeg.map((g) => (g.hit ? stab(g
 const apchShort = (a) => (!a ? '' : /^ILS/.test(a) ? 'ILS' : /^RNP/.test(a) ? 'RNP' : /^(VOR|NDB|LOC)/.exec(a)?.[1] || '');
 // Colonne « piste en service · approche · minima ».
 const rlen = (p) => (p?.len ? `<div class="rlen">${p.len.toLocaleString('fr-FR')} m</div>` : '');
+// ATIS en tête du chapitre Météo : bouton ATIS Guru + « Coller » (texte copié sur le site, gardé 3 h sur l'appareil).
+function atisRwy(txt) {
+  const t = txt.toUpperCase();
+  const arr = /\b(?:ARR(?:IVAL)?|LDG|LANDING)\s*(?:RWY|RUNWAYS?)\s*(?:IN USE\s*)?:?\s*(\d{2}[LRC]?(?:\s*(?:AND|\/|,)\s*\d{2}[LRC]?)*)/.exec(t);
+  const dep = /\b(?:DEP(?:ARTURE)?|TKOF|TAKE-?OFF)\s*(?:RWY|RUNWAYS?)\s*(?:IN USE\s*)?:?\s*(\d{2}[LRC]?(?:\s*(?:AND|\/|,)\s*\d{2}[LRC]?)*)/.exec(t);
+  const any = /\b(?:RWY|RUNWAY)S?\s*(?:IN USE|IN SERVICE)\s*:?\s*(\d{2}[LRC]?)/.exec(t) || /\bEXPECT\s+\w+\s+(?:Z\s*)?(?:RWY\s*)?(\d{2}[LRC]?)/.exec(t);
+  const apch = /\bEXPECT\s+(ILS|RNP|VOR|LOC|NDB|VISUAL)\b(?:\s+[A-Z])?(?:\s+(?:APPROACH|APCH))?\s*(?:FOR\s*)?(?:RWY\s*)?([A-Z]?\s*\d{2}[LRC]?)/.exec(t);
+  const letter = /\b(?:INFORMATION|INFO|ATIS)\s+([A-Z])\b/.exec(t);
+  return { arr: arr?.[1].replace(/\s+/g, ' '), dep: dep?.[1].replace(/\s+/g, ' '), any: any?.[1], apch: apch ? `${apch[1]} ${apch[2].replace(/\s+/g, '')}` : null, letter: letter?.[1] || null };
+}
+function atisBar(ads) {
+  const rows = ads.map((ad) => {
+    let a = null;
+    try { a = JSON.parse(localStorage.getItem('atis:' + ad) || 'null'); } catch { a = null; }
+    if (a && Date.now() - a.at > 3 * 3600e3) a = null;
+    const r = a ? atisRwy(a.txt) : null;
+    const rw = r ? [r.apch && `<b class="qfu">${esc(r.apch)}</b>`, r.arr && `ARR <b class="qfu">${esc(r.arr)}</b>`, r.dep && `DEP <b class="qfu">${esc(r.dep)}</b>`, !r.arr && !r.dep && !r.apch && r.any && `RWY <b class="qfu">${esc(r.any)}</b>`].filter(Boolean).join(' · ') : '';
+    return `<div class="atisrow"><div class="atish"><b class="adc">${esc(ad)}</b>${r?.letter ? ` <span class="atl">ATIS ${esc(r.letter)}</span>` : ''}
+      ${atisLink(ad)} <button class="atisp" data-atispaste="${esc(ad)}">📋 Coller</button>${a ? ` <button class="atisx" data-atisclear="${esc(ad)}">✕</button>` : ''}</div>
+      ${a ? `<div class="atisrw">${rw}</div><div class="mono atist">${esc(a.txt)}</div><div class="muted">collé à ${new Date(a.at).toISOString().slice(11, 16)}Z</div>` : ''}</div>`;
+  }).join('');
+  return `<div class="atisbar">${rows}</div>`;
+}
 // ATIS en ligne (ATIS Guru) : lien par terrain, s'ouvre dans Safari (réseau nécessaire).
 const atisLink = (ad) => (ad ? `<a class="atis" href="https://atis.guru/atis/${encodeURIComponent(ad)}" target="_blank" rel="noopener">ATIS ${esc(ad)}</a>` : '');
 function planCell(p, { dep = false, proc = null } = {}) {
@@ -160,9 +183,10 @@ export function renderPrep(b, adName = (x) => x) {
   const wxRow = (label, w, l) => {
     if (!w) return null;
     const qfu = l.partial ? `${w.plan?.rwy ? planCell(w.plan, { dep: w.role === 'Départ' }) + '<br>' : ''}<small class="nf">OFP retour non chargé</small>` : planCell(w.plan, { dep: w.role === 'Départ', proc: w.proc });
-    return [`<b>${label}</b><div class="muted">[${fmtZ(w.from).slice(0, 5)}–${fmtZ(w.to).slice(0, 5)}Z]</div>`, `<div class="mono">${w.metar ? wxHi(w.metar) : NF}</div><div class="mono">${w.taf ? 'TAF ' + tafMarked(w) : NF}</div>${w.borrowed ? '<small class="muted">TAF du dossier aller</small>' : ''}`, qfu + atisLink(w.ad)];
+    return [`<b>${label}</b><div class="muted">[${fmtZ(w.from).slice(0, 5)}–${fmtZ(w.to).slice(0, 5)}Z]</div>`, `<div class="mono">${w.metar ? wxHi(w.metar) : NF}</div><div class="mono">${w.taf ? 'TAF ' + tafMarked(w) : NF}</div>${w.borrowed ? '<small class="muted">TAF du dossier aller</small>' : ''}`, qfu];
   };
   const meteo = sec(4, 'MÉTÉO DÉPART / DESTINATION / DÉGAGEMENTS', `METAR / TAF : ${L.filter((l) => !l.partial).map((l) => `${esc(l.flight)} OFP ${esc(l.ofpVersion || '?')}`).join(' · ')}`)
+    + atisBar([...new Set(L.flatMap((l) => [l.dep, l.dest, l.altn]).filter(Boolean))])
     + `<table class="pt wx"><thead><tr><th>Terrain</th><th>METAR · TAF</th><th>Piste en service · approche · minima</th></tr></thead><tbody>${cols.map((l, i) => {
       const w = W[l.flight] || {};
       const p = i ? 'Retour · ' : '';

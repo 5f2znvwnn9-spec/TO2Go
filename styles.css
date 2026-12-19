@@ -476,3 +476,12 @@ table.pt.sun2 td small.sw i { font-style:normal; font-weight:500; color:#445; }
 .ppv .tchip.on { background:#f29900; color:#fff; }
 /* v0.11.21 : lien ATIS Guru */
 .ppv a.atis { display:inline-block; margin-top:4px; padding:3px 10px; border-radius:14px; background:#24465f; color:#fff; font-weight:800; font-size:13px; text-decoration:none; }
+/* v0.11.22 : ATIS en tête de Météo */
+.ppv .atisbar { margin:6px 0 10px; }
+.ppv .atisrow { border-left:5px solid #24465f; background:#f3f7fa; padding:6px 10px; margin-bottom:6px; border-radius:0 6px 6px 0; }
+.ppv .atish { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.ppv .atish a.atis { margin-top:0; }
+.ppv .atisp, .ppv .atisx { border:1.5px solid #24465f; background:#fff; color:#24465f; border-radius:14px; padding:3px 10px; font-weight:800; font-size:13px; }
+.ppv .atl { font-weight:800; color:#24465f; }
+.ppv .atisrw { font-size:17px; margin:4px 0; }
+.ppv .atist { font-size:13px; line-height:1.35; word-break:break-word; }

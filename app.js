@@ -1,18 +1,18 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.21';
-import * as thumbs from './thumbs.js?v=0.11.21';
-import * as db from './db.js?v=0.11.21';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.21';
-import { isAvioBook } from './aviobook.js?v=0.11.21';
-import { buildPreparation } from './prep.js?v=0.11.21';
-import { renderPrep } from './render.js?v=0.11.21';
-import { openInflight } from './inflight.js?v=0.11.21';
-import * as drive from './drive.js?v=0.11.21';
-import * as sync from './sync.js?v=0.11.21';
-import { openViewer } from './viewer.js?v=0.11.21';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.22';
+import * as thumbs from './thumbs.js?v=0.11.22';
+import * as db from './db.js?v=0.11.22';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.22';
+import { isAvioBook } from './aviobook.js?v=0.11.22';
+import { buildPreparation } from './prep.js?v=0.11.22';
+import { renderPrep } from './render.js?v=0.11.22';
+import { openInflight } from './inflight.js?v=0.11.22';
+import * as drive from './drive.js?v=0.11.22';
+import * as sync from './sync.js?v=0.11.22';
+import { openViewer } from './viewer.js?v=0.11.22';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.11.21';
+export const APP_VERSION = '0.11.22';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -688,6 +688,25 @@ document.addEventListener('click', async (e) => {
   try { man = JSON.parse(localStorage.getItem(key) || '[]'); } catch { man = []; }
   man = man.includes(c.dataset.ph) ? man.filter((x) => x !== c.dataset.ph) : [...man, c.dataset.ph];
   localStorage.setItem(key, JSON.stringify(man));
+  const y = scrollY;
+  const b = await db.kvGet('lastBriefing'); if (b && b.version === 4) renderBriefing(b);
+  scrollTo(0, y);
+});
+
+// ATIS : coller le texte copié sur ATIS Guru (gardé 3 h par terrain sur l'appareil).
+document.addEventListener('click', async (e) => {
+  const p = e.target.closest('[data-atispaste]'), x = e.target.closest('[data-atisclear]');
+  if (!p && !x) return;
+  const ad = (p || x).dataset.atispaste || (p || x).dataset.atisclear;
+  if (x) localStorage.removeItem('atis:' + ad);
+  else {
+    let txt = '';
+    try { txt = await navigator.clipboard.readText(); } catch { txt = ''; }
+    if (!txt) txt = prompt(`Colle ici l'ATIS ${ad} copié sur ATIS Guru :`) || '';
+    txt = txt.replace(/\s+/g, ' ').trim();
+    if (!txt) return;
+    localStorage.setItem('atis:' + ad, JSON.stringify({ txt: txt.slice(0, 1500), at: Date.now() }));
+  }
   const y = scrollY;
   const b = await db.kvGet('lastBriefing'); if (b && b.version === 4) renderBriefing(b);
   scrollTo(0, y);
