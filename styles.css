@@ -430,3 +430,9 @@ table.pt.sun2 td small.sw i { font-style:normal; font-weight:500; color:#445; }
 @media (max-width:600px) { .if-sun .sun-k { min-width:0; width:100%; } }
 /* v0.11.16 : longueur de piste sous la piste proposée */
 .rlen { font-size:16px; font-weight:700; color:#123; margin:1px 0 2px; }
+/* v0.11.17 : TEM en puces (Pourquoi / Mitigation), pastilles terrains en route, MCC */
+.ppv .tem .tp ul { margin:2px 0 4px 18px; padding:0; } .ppv .tem .tp li { margin:1px 0; }
+.apd { display:inline-block; width:14px; height:14px; border-radius:50%; margin-right:6px; vertical-align:middle; box-shadow:0 0 0 1px rgba(0,0,0,.25); }
+.apd.grn { background:#1fa84f; } .apd.yel { background:#f4c20d; } .apd.org { background:#f29900; } .apd.red { background:#d93025; }
+.tlw { color:#fff; background:#d93025; font-weight:800; padding:1px 6px; border-radius:4px; display:inline-block; margin-top:2px; }
+.mcc { color:#d93025; }
