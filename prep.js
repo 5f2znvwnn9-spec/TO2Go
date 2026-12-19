@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.11.18';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.18';
-import { abeam } from './airports.js?v=0.11.18';
-import { rwyPlan } from './rwy.js?v=0.11.18';
+import * as AB from './aviobook.js?v=0.11.19';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.19';
+import { abeam } from './airports.js?v=0.11.19';
+import { rwyPlan } from './rwy.js?v=0.11.19';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -378,7 +378,8 @@ function fuelChoice(leg, W, notams = {}, tafs = {}) {
   const T = (level, title, why, kg = 0) => threats.push({ level, title, why, kg });
   const dep = W?.dep, dest = W?.dest, altn = W?.altn;
   const toks = (w) => (w?.groups || []).flatMap((g) => g.wx);
-  const lowTok = toks(dep).filter((x) => (/^\d{4}$/.test(x) && +x <= 2000) || (/^(BKN|OVC|VV)(\d{3})$/.test(x) && +x.slice(-3) <= 4));
+  // LVP au départ (Manex A 08-01-07, ligne 1) : visibilité ≤ 800 m ou plafond ≤ 200 ft au TAF vers l'ETOT.
+  const lowTok = toks(dep).filter((x) => (/^\d{4}$/.test(x) && +x <= 800) || (/^(BKN|OVC|VV)(\d{3})$/.test(x) && +x.slice(-3) <= 2));
   if (lowTok.length) T('élevé', `LVP possibles au départ ${leg.dep}`, `TAF ${uniq(lowTok).join(' ')} vers l'ETOT : attente au sol et roulage LVP (Manex A 08-01-07, ligne 1).`, 300);
   const wet = toks(dep).some((x) => /^(?:\+|-)?(?:FZ|SH)?(RA|DZ|SN|SG|PL|FG|BR)$/.test(x));
   if (dep?.temp != null && dep.temp <= 3 && wet) T('modéré', `Dégivrage possible à ${leg.dep}`, `OAT ${dep.temp} °C avec précipitations ou brume : roulage et attente au dégivrage plus longs.`, f.taxi || 200);
@@ -391,7 +392,7 @@ function fuelChoice(leg, W, notams = {}, tafs = {}) {
   if (hz.has('ts')) T('élevé', `Orages / CB à l'arrivée ${leg.dest}`, 'TAF avec TS ou CB vers l\'ETA. Contournements et attente probables. Manex A 08-01-07, ligne 4.', 500);
   if (lvpDest) T('élevé', `LVP possibles à l'arrivée ${leg.dest}`, `TAF ${visMin < 9999 ? visMin + ' m' : 'brouillard / plafond bas'} vers l'ETA. Attente et approche LVP probables. Manex A 08-01-07, ligne 3 (minimum).`, 1000);
   else if (destBad.length && !hz.has('ts')) T('élevé', `Arrivée dégradée à ${leg.dest} (${destBad.map((k) => hz.get(k).toLowerCase()).join(', ')})`, 'Attente probable à l\'ETA. Prévoir 15 min.', kgMin(15));
-  else if (hz.has('gust')) T('modéré', `Rafales à l'arrivée ${leg.dest}`, 'Approche plus exigeante. Remise de gaz possible : prévoir 5 min.', kgMin(5));
+  else if (hz.has('gust')) T('modéré', `Rafales à l'arrivée ${leg.dest}`, 'Approche plus exigeante, remise de gaz possible. Pas de ligne de la matrice.', 0);
   // Brouillard du soir à Orly : menace retenue dès 3 indices.
   const etaZ = leg.eta ?? leg.sta;
   if (leg.dest === 'LFPO' && !lvpDest && etaZ && new Date(etaZ).getUTCHours() >= 15) {
@@ -410,8 +411,29 @@ function fuelChoice(leg, W, notams = {}, tafs = {}) {
     ].filter(Boolean);
     if (ind.length >= 3) T('élevé', 'Brouillard du soir possible à Orly', `${ind.join(', ')}. Manex A 08-01-07, ligne 3 (minimum).`, 1000);
   }
+  // Orages au départ : attente au sol derrière une cellule, roulage plus long.
+  if (dep?.hz?.has('ts')) T('modéré', `Orages possibles au départ ${leg.dep}`, 'TAF avec TS ou CB vers l\'ETOT. Attente au sol si une cellule est sur la SID.', 150);
+  // Dégagement dans la même météo que la destination (vent fort / rafales, LVP, orages) :
+  // prendre le premier dégagement de l'ALTERNATE SUMMARY qui en est épargné, au carburant de l'OFP.
+  const altHz = altn?.hz || new Map();
+  let altDone = false;
+  const same = (hz.has('gust') && altHz.has('gust')) || (lvpDest && ['fg', 'vis', 'ceil'].some((k) => altHz.has(k))) || (hz.has('ts') && altHz.has('ts'));
+  if (same && f.altn && (leg.altOpts || []).length) {
+    const t1 = (leg.eta ?? leg.sta) + 0.5 * H;
+    const ok = leg.altOpts.filter((o) => o.ad !== leg.altn && o.fuel > f.altn).find((o) => {
+      const taf = tafs[o.ad]?.taf;
+      if (!taf) return false;
+      const hzO = hazardsOf(tafWindow(taf, monthMin(t1 - H), monthMin(t1 + H)).flatMap((g) => g.wx));
+      return !['gust', 'ts', 'fg', 'vis', 'ceil'].some((k) => hzO.has(k));
+    });
+    if (ok) {
+      altDone = true;
+      const d = ok.fuel - f.altn;
+      T('élevé', `Dégagement ${leg.altn} dans la même météo que ${leg.dest}`, `${leg.altn} touché par ${[...altHz.values()].join(', ').toLowerCase()}. ${ok.ad} épargné au TAF : ${ok.fuel.toLocaleString('fr-FR')} kg au lieu de ${f.altn.toLocaleString('fr-FR')} (OFP, ALTERNATE SUMMARY).`, Math.ceil(d / 50) * 50);
+    }
+  }
   const altBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => altn?.hz?.has(k));
-  if (altBad.length) T(destBad.length ? 'élevé' : 'modéré', `Dégagement ${leg.altn} lui aussi dégradé (${altBad.map((k) => altn.hz.get(k).toLowerCase()).join(', ')})`, destBad.length ? 'Même masse d\'air que la destination : envisager un dégagement plus éloigné et le carburant qui va avec (nouvel OFP).' : 'Vérifier les minima de planification du dégagement.', 0);
+  if (altBad.length && !altDone) T(destBad.length ? 'élevé' : 'modéré', `Dégagement ${leg.altn} lui aussi dégradé (${altBad.map((k) => altn.hz.get(k).toLowerCase()).join(', ')})`, destBad.length ? 'Même masse d\'air que la destination : envisager un dégagement plus éloigné et le carburant qui va avec (nouvel OFP).' : 'Vérifier les minima de planification du dégagement.', 0);
   const eta = leg.eta ?? leg.sta;
   const rwyN = (notams[leg.dest]?.list || []).filter((n) => /RWY[^·]*ferm|approches TEMPO|ILS[^·]*(hors service|U\/S|indispon)/i.test(n.line?.txt || n.fr || '') && (!eta || activeAt(n, eta - H, eta + H)));
   if (rwyN.length) T('modéré', `Configuration réduite à ${leg.dest}`, `${uniq(rwyN.map((n) => (n.line?.txt || n.fr).replace(/\*\*/g, '').split(' · ')[0])).slice(0, 2).join(' ; ')} : guidage radar et trajectoire plus longs, prévoir 5 min.`, kgMin(5));
