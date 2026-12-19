@@ -1,6 +1,6 @@
 // Service worker : réseau d'abord quand il y en a (mises à jour immédiates),
 // cache sinon (hors ligne). Changer VERSION à chaque mise à jour.
-const VERSION = 'to2go-v0.11.22';
+const VERSION = 'to2go-v0.11.23';
 const TILES = 'to2go-tiles'; // carte hors ligne : gardée d'une version à l'autre
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'db.js', 'briefing.js', 'aviobook.js', 'prep.js', 'render.js', 'airports.js', 'manifest.webmanifest',

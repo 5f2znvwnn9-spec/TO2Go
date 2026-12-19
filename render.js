@@ -1,7 +1,8 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.22';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.23';
+import { atisRwy, withAtis } from './rwy.js?v=0.11.23';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -51,15 +52,6 @@ const apchShort = (a) => (!a ? '' : /^ILS/.test(a) ? 'ILS' : /^RNP/.test(a) ? 'R
 // Colonne « piste en service · approche · minima ».
 const rlen = (p) => (p?.len ? `<div class="rlen">${p.len.toLocaleString('fr-FR')} m</div>` : '');
 // ATIS en tête du chapitre Météo : bouton ATIS Guru + « Coller » (texte copié sur le site, gardé 3 h sur l'appareil).
-function atisRwy(txt) {
-  const t = txt.toUpperCase();
-  const arr = /\b(?:ARR(?:IVAL)?|LDG|LANDING)\s*(?:RWY|RUNWAYS?)\s*(?:IN USE\s*)?:?\s*(\d{2}[LRC]?(?:\s*(?:AND|\/|,)\s*\d{2}[LRC]?)*)/.exec(t);
-  const dep = /\b(?:DEP(?:ARTURE)?|TKOF|TAKE-?OFF)\s*(?:RWY|RUNWAYS?)\s*(?:IN USE\s*)?:?\s*(\d{2}[LRC]?(?:\s*(?:AND|\/|,)\s*\d{2}[LRC]?)*)/.exec(t);
-  const any = /\b(?:RWY|RUNWAY)S?\s*(?:IN USE|IN SERVICE)\s*:?\s*(\d{2}[LRC]?)/.exec(t) || /\bEXPECT\s+\w+\s+(?:Z\s*)?(?:RWY\s*)?(\d{2}[LRC]?)/.exec(t);
-  const apch = /\bEXPECT\s+(ILS|RNP|VOR|LOC|NDB|VISUAL)\b(?:\s+[A-Z])?(?:\s+(?:APPROACH|APCH))?\s*(?:FOR\s*)?(?:RWY\s*)?([A-Z]?\s*\d{2}[LRC]?)/.exec(t);
-  const letter = /\b(?:INFORMATION|INFO|ATIS)\s+([A-Z])\b/.exec(t);
-  return { arr: arr?.[1].replace(/\s+/g, ' '), dep: dep?.[1].replace(/\s+/g, ' '), any: any?.[1], apch: apch ? `${apch[1]} ${apch[2].replace(/\s+/g, '')}` : null, letter: letter?.[1] || null };
-}
 function atisBar(ads) {
   const rows = ads.map((ad) => {
     let a = null;
@@ -77,7 +69,7 @@ function atisBar(ads) {
 const atisLink = (ad) => (ad ? `<a class="atis" href="https://atis.guru/atis/${encodeURIComponent(ad)}" target="_blank" rel="noopener">ATIS ${esc(ad)}</a>` : '');
 function planCell(p, { dep = false, proc = null } = {}) {
   if (!p?.rwy) return NF;
-  const src = p.src === 'OFP' ? 'OFP' : p.src === 'notam' ? `RWY ${esc(p.ofpClosed)} OFP indisponible NOTAM` : p.src === 'vent' ? `vent ${esc(p.windTxt)}` : 'vent faible, piste principale';
+  const src = p.src === 'ATIS' ? 'ATIS' : p.src === 'OFP' ? 'OFP' : p.src === 'notam' ? `RWY ${esc(p.ofpClosed)} OFP indisponible NOTAM` : p.src === 'vent' ? `vent ${esc(p.windTxt)}` : 'vent faible, piste principale';
   const alt = p.wind ? `<div class="muted">vent ${esc(p.windTxt)} : RWY ${esc(p.wind)} possible</div>` : '';
   if (dep) return `<b class="qfu">${esc(p.rwy)}</b> <small>(${src})</small>${proc ? ` · ${esc(proc)}` : ''}${rlen(p)}${alt}`;
   return `<b class="qfu">${esc(`${apchShort(p.apch)} ${p.rwy}`.trim())}</b> <small>(${src})</small> · <b>${esc(p.apch)}</b>${proc ? ` <small>via ${esc(proc)}</small>` : ''}${rlen(p)}${alt}<div class="mins">${p.minima.map(esc).join('<br>')}</div>`;
@@ -182,7 +174,8 @@ export function renderPrep(b, adName = (x) => x) {
   // 4 · MÉTÉO
   const wxRow = (label, w, l) => {
     if (!w) return null;
-    const qfu = l.partial ? `${w.plan?.rwy ? planCell(w.plan, { dep: w.role === 'Départ' }) + '<br>' : ''}<small class="nf">OFP retour non chargé</small>` : planCell(w.plan, { dep: w.role === 'Départ', proc: w.proc });
+    const wp = withAtis(w.ad, w.plan, w.role === 'Départ');
+    const qfu = l.partial ? `${wp?.rwy ? planCell(wp, { dep: w.role === 'Départ' }) + '<br>' : ''}<small class="nf">OFP retour non chargé</small>` : planCell(wp, { dep: w.role === 'Départ', proc: wp?.src === 'ATIS' && wp.rwy !== w.plan?.rwy ? null : w.proc });
     return [`<b>${label}</b><div class="muted">[${fmtZ(w.from).slice(0, 5)}–${fmtZ(w.to).slice(0, 5)}Z]</div>`, `<div class="mono">${w.metar ? wxHi(w.metar) : NF}</div><div class="mono">${w.taf ? 'TAF ' + tafMarked(w) : NF}</div>${w.borrowed ? '<small class="muted">TAF du dossier aller</small>' : ''}`, qfu];
   };
   const meteo = sec(4, 'MÉTÉO DÉPART / DESTINATION / DÉGAGEMENTS', `METAR / TAF : ${L.filter((l) => !l.partial).map((l) => `${esc(l.flight)} OFP ${esc(l.ofpVersion || '?')}`).join(' · ')}`)
@@ -281,7 +274,9 @@ export function renderPrep(b, adName = (x) => x) {
     const fl = crzFl(l);
     const tim = (x) => (x ? String(x).replace(':', '') : null);
     const block = f.proposed ? f.proposed + (F.taxi || 0) : F.block;
-    const appr = dest?.plan?.rwy ? `${apchShort(dest.plan.apch) || ''}${dest.plan.rwy}` : l.arrRwy ? `RWY ${l.arrRwy}` : null;
+    const dp = withAtis(l.dest, dest?.plan);
+    const appr = dp?.rwy ? `${apchShort(dp.apch) || ''}${dp.rwy}` : l.arrRwy ? `RWY ${l.arrRwy}` : null;
+    const depRwyF = withAtis(l.dep, { rwy: l.depRwy }, true)?.rwy || l.depRwy;
     const ff = l.ffFactor != null ? (Math.round((parseFloat(l.ffFactor) - 1) * 10) / 10).toFixed(1) : null;
     return `<div class="legh">${esc(l.flight)} · ${esc(l.dep)} → ${esc(l.dest)}</div><div class="mcdus">
       ${mcdu('INIT', [
@@ -297,7 +292,7 @@ export function renderPrep(b, adName = (x) => x) {
         ['ALTN/TIME', F.altn ? pair(tn(F.altn), tim(F.altnTime)) : null, 'EXTRA', F.extra ? tn(F.extra) : null],
         ['FINAL/TIME', F.final ? `${tn(F.final)}/0030` : null, 'MIN DEST FOB', F.final && F.altn ? tn(F.final + F.altn) : null],
       ])}
-      ${mcdu(`DEPARTURE ${l.dep}`, [['RWY', l.depRwy, 'SID', l.sid]])}
+      ${mcdu(`DEPARTURE ${l.dep}`, [['RWY', depRwyF, 'SID', depRwyF !== l.depRwy ? null : l.sid]])}
       ${mcdu(`ARRIVAL ${l.dest}`, [['APPR', appr, 'STAR', l.star], ['VIA', null, 'TRANS', null]])}
       ${mcdu('A/C STATUS', [['IDLE/PERF', ff != null ? `+0.0/${Number(ff) >= 0 ? '+' : ''}${ff}` : null, '', null]])}
     </div>`;
@@ -323,7 +318,7 @@ export function renderPrep(b, adName = (x) => x) {
       if (vis >= 1500 && ceil >= 10) return 'grn';
       return 'yel';
     };
-    const rowsH = (rows) => rows.map((r) => `<tr><td class="lab"><span class="apd ${pastille(r)}"></span><b class="adc">${esc(r.ad)}</b>${r.role ? ` <b>${r.role}</b>` : ''}</td>
+    const rowsH = (rows) => rows.map((r0) => ({ ...r0, plan: withAtis(r0.ad, r0.plan) })).map((r) => `<tr><td class="lab"><span class="apd ${pastille(r)}"></span><b class="adc">${esc(r.ad)}</b>${r.role ? ` <b>${r.role}</b>` : ''}</td>
       <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? 'TAF ' + stab(r.tafWin) : ''}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(`${apchShort(r.plan.apch)} ${r.plan.rwy}`.trim())}</b>${r.plan.apch && r.plan.apch !== apchShort(r.plan.apch) ? ` <small>${esc(r.plan.apch)}</small>` : ''}${r.plan.tl ? ` · <b>TL ${r.plan.tl} kt</b>` : ''}${rlen(r.plan)}${r.plan.tl > 15 ? '<div class="tlw">circling à envisager</div>' : ''}` : NF}</td></tr>`).join('');
     const enRows = e.rows.filter((r) => !r.role), alt = e.rows.filter((r) => r.role);
     return `<table class="pt wx"><thead><tr><th>Terrain</th><th>TAF au passage (OFP ${esc(l.ofpVersion || '?')})</th><th>QFU · approche</th></tr></thead><tbody>
