@@ -26,9 +26,20 @@ function closedRwys(lines) {
   return out;
 }
 
-export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], ap = null } = {}) {
+// Pistes où les NOTAM rendent l'arrivée impossible : approches suspendues sur ce QFU / cette piste.
+function noArrival(lines) {
+  const out = new Set();
+  for (const t of lines) {
+    const m = /approches suspendues (?:QFU|RWY) ([\d, LRC]+)/.exec(t);
+    if (m) m[1].split(/,\s*/).forEach((r) => out.add(r.trim()));
+  }
+  return out;
+}
+
+export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], ap = null, arr = true } = {}) {
   const rwys = (ap?.[ad]?.[5] || []).filter(([id]) => /^\d{2}[LRC]?$/.test(id));
   const closed = closedRwys(lines);
+  if (arr) for (const r of noArrival(lines)) rwys.forEach(([id]) => { if (id === r || id.replace(/[LRC]$/, '') === r) closed.add(id); });
   const open = rwys.filter(([id]) => !closed.has(id));
   const w = windPlan(wxText);
   let wind = null;
@@ -36,8 +47,8 @@ export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], 
     const best = open.map(([id, hdg]) => ({ id, h: hw(w.dir, w.gust || w.kt, hdg) })).sort((a, b) => b.h - a.h)[0];
     wind = best.id;
   }
-  // Piste retenue : celle de l'OFP sauf si le vent la met nettement en vent arrière.
-  let rwy = ofpRwy, src = 'OFP';
+  // Piste retenue : celle de l'OFP sauf si le vent la met nettement en vent arrière, ou si un NOTAM la ferme.
+  let rwy = ofpRwy && !closed.has(ofpRwy) ? ofpRwy : null, src = 'OFP';
   if (ofpRwy && w && w.dir != null) {
     const r = rwys.find(([id]) => id === ofpRwy);
     if (r && hw(w.dir, w.gust || w.kt, r[1]) < -5 && wind) { rwy = wind; src = 'vent'; }
@@ -56,16 +67,21 @@ export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], 
   const tempo = lines.some((t) => /approches TEMPO RWY/.test(t) && onRwy(t));
   const cat3 = cat.find((c) => /CAT III/.test(c) && new RegExp(`\\b${num}`).test(c));
   const cat2 = cat.find((c) => /CAT II\b/.test(c) && new RegExp(`\\b${num}`).test(c));
-  const apch = `${cat2 || cat3 ? 'ILS' : 'ILS ou RNP'}${tempo ? ' (carte TEMPO)' : ''}${noLoc || noRnp ? ` · ${[noLoc && 'LOC', noRnp && 'RNP'].filter(Boolean).join(' et ')} non applicables` : ''}`;
+  // ILS / LOC / GP hors service sur cette piste (NOTAM « ILS xxx RWY 25 HS ») : approche de repli.
+  const ilsOut = lines.some((t) => /\b(ILS|LOC|GP)\b[^·]*HS/.test(t) && onRwy(t));
+  const apch = ilsOut
+    ? (noRnp ? 'VOR ou visuelle (ILS HS, RNP non applicable)' : 'RNP (ILS HS)')
+    : `${cat2 || cat3 ? 'ILS' : 'ILS ou RNP'}${tempo ? ' (carte TEMPO)' : ''}${noLoc || noRnp ? ` · ${[noLoc && 'LOC', noRnp && 'RNP'].filter(Boolean).join(' et ')} non applicables` : ''}`;
   const minima = ['Cat I : DH 200 ft · RVR 550 m (DA sur l\'IAC)'];
   const rvrMod = lines.find((t) => /RVR modifiées/.test(t) && onRwy(t));
   if (rvrMod) { const m = /\(([^)]+)\)/.exec(rvrMod); if (m) minima[0] = `Cat I modifiés NOTAM : ${m[1].replace(/ILS CAT I /, 'ILS ')}`; }
-  if (cat2) minima.push('Cat II : DH 100 ft · RVR 300 m');
-  if (cat3) { const m = /\[(\d+)'-(\d+)\]/.exec(cat3); minima.push(m ? `Cat III : DH ${m[1]} ft · RVR ${m[2]} m` : 'Cat III disponible'); }
+  if (ilsOut) minima.splice(0, minima.length, 'Minima : IAC de l\'approche de repli');
+  if (cat2 && !ilsOut) minima.push('Cat II : DH 100 ft · RVR 300 m');
+  if (cat3 && !ilsOut) { const m = /\[(\d+)'-(\d+)\]/.exec(cat3); minima.push(m ? `Cat III : DH ${m[1]} ft · RVR ${m[2]} m` : 'Cat III disponible'); }
   const lenFt = rwys.find(([id]) => id === rwy)?.[2];
   const hdgR = rwys.find(([id]) => id === rwy)?.[1];
   const hwR = w && w.dir != null && hdgR != null ? hw(w.dir, w.gust || w.kt, hdgR) : null;
   const tl = hwR != null && hwR < -1 ? Math.round(-hwR) : null;
   const len = lenFt ? Math.round(lenFt * 0.3048 / 10) * 10 : null;
-  return { rwy, src, len, tl, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
+  return { rwy, src: ofpRwy && closed.has(ofpRwy) ? 'notam' : src, ofpClosed: ofpRwy && closed.has(ofpRwy) ? ofpRwy : null, len, tl, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
 }

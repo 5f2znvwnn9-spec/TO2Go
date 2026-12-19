@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.11.20';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.20';
-import { abeam } from './airports.js?v=0.11.20';
-import { rwyPlan } from './rwy.js?v=0.11.20';
+import * as AB from './aviobook.js?v=0.11.21';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.21';
+import { abeam } from './airports.js?v=0.11.21';
+import { rwyPlan } from './rwy.js?v=0.11.21';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -184,7 +184,7 @@ export function notamLine(n) {
     const q = /'([A-Z]{2,3})'/.exec(b);
     const id = q ? q[1] : nav[2] && !/^(REM|AND|THE|FOR|ARE|IS)$/.test(nav[2]) ? nav[2] : (/\b([A-Z]{3})\b(?= ?\(| ?\d{3}\.\d)/.exec(nav[3]) || [])[1] || (/\b(?!REM|AND|THE|FOR)([A-Z]{3})\b/.exec(nav[3]) || [])[1] || '';
     const ind = /STATUS INDICATOR|REMOTE STATUS|MONITOR/.test(nav[0]);
-    parts.push(ind ? `${nav[1]} ${id} : indicateur de statut HS` : `**${nav[1]}${id ? ' ' + id : ''} HS**`);
+    parts.push(ind ? `${nav[1]} ${id} : indicateur de statut HS` : `**${nav[1]}${id ? ' ' + id : ''}${rwys.length ? ' RWY ' + rwys.join(', ') : ''} HS**`);
   }
   const lights = /APPROACH LIGHTS? LENGTH REDUCED TO (\d+)/.exec(b);
   if (lights) parts.push(`feux d'approche RWY ${rwys.join(', ')} réduits à ${lights[1]} m`);
@@ -596,8 +596,8 @@ export function buildPreparation(dossiers, opts = {}) {
 
   const enr = Object.fromEntries(legs.map((l) => [l.flight, enroute(l, tafs)]));
   const linesOf = (ad) => (notams[ad]?.list || []).map((n) => n.line.txt);
-  const plan = (ad, ofpRwy, wxText, cat) => rwyPlan(ad, { ofpRwy, wxText, cat, lines: linesOf(ad), ap: opts.ap });
-  for (const v of Object.values(wxByLeg)) for (const x of Object.values(v)) if (x) x.plan = plan(x.ad, x.rwy, x.tafWin || x.metar, x.cat || []);
+  const plan = (ad, ofpRwy, wxText, cat, arr = true) => rwyPlan(ad, { ofpRwy, wxText, cat, lines: linesOf(ad), ap: opts.ap, arr });
+  for (const v of Object.values(wxByLeg)) for (const x of Object.values(v)) if (x) x.plan = plan(x.ad, x.rwy, x.tafWin || x.metar, x.cat || [], x.role !== 'Départ');
   for (const e of Object.values(enr)) for (const r of e.rows) r.plan = plan(r.ad, null, r.tafWin, r.cat);
   const first = all[0], last = all[all.length - 1];
   const commute = opts.commuteMin ?? 40;
