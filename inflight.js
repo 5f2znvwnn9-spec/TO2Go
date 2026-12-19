@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.20';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.20';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.21';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.21';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan } from './rwy.js?v=0.11.20';
+import { rwyPlan } from './rwy.js?v=0.11.21';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -117,7 +117,7 @@ function adPopup(ad, role, w, extra = {}) {
   return `<div class="adpop"><b>${esc(ad)}</b> ${esc(a?.[2] || '')} <small>${esc(role)}</small>
     ${metar ? `<div class="mono"><b>METAR</b> ${esc(metar)}${live?.metar ? ' <small>(en ligne)</small>' : ''}</div>` : ''}
     ${tafW ? `<div class="mono"><b>TAF utile</b> ${esc(tafW)}</div>` : taf ? `<div class="mono"><b>TAF</b> ${esc(taf)}${live?.taf ? ' <small>(en ligne)</small>' : ''}</div>` : '<div class="mono">TAF non trouvé</div>'}
-    <div><b>Piste</b> : ${plan?.rwy ? `<b class="qfu">${esc(plan.rwy)}</b> <small>(${plan.src === 'OFP' ? 'OFP' : plan.src === 'vent' ? 'vent ' + esc(plan.windTxt) : 'vent faible'})</small>${rlenOf(ad, plan) ? ` · <b>${rlenOf(ad, plan).toLocaleString('fr-FR')} m</b>` : ''}` : ''}${plan?.wind ? ` · ${esc(plan.wind)} possible` : ''}</div>
+    <div><b>Piste</b> : ${plan?.rwy ? `<b class="qfu">${esc(plan.rwy)}</b> <small>(${plan.src === 'OFP' ? 'OFP' : plan.src === 'notam' ? 'RWY ' + esc(plan.ofpClosed) + ' fermée NOTAM' : plan.src === 'vent' ? 'vent ' + esc(plan.windTxt) : 'vent faible'})</small>${rlenOf(ad, plan) ? ` · <b>${rlenOf(ad, plan).toLocaleString('fr-FR')} m</b>` : ''}` : ''}${plan?.wind ? ` · ${esc(plan.wind)} possible` : ''}</div>
     ${plan?.apch ? `<div><b>Approche</b> : ${esc(plan.apch)}</div><div><small>${plan.minima.map(esc).join('<br>')}</small></div>` : ''}
     ${a ? `<div><small>Altitude ${a[4]} ft · pistes ${a[5].filter((r, i) => i % 2 === 0).map((r) => esc(r[0])).join(', ')}</small></div>` : ''}
     ${st?.cpdlc ? `<div><small>CPDLC ${esc(st.cpdlc)} · NADP ${esc(st.nadp || '—')}</small></div>` : ''}

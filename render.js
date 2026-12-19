@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.20';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.21';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -50,9 +50,11 @@ const tafMarked = (w) => (w.tafSeg?.length ? w.tafSeg.map((g) => (g.hit ? stab(g
 const apchShort = (a) => (!a ? '' : /^ILS/.test(a) ? 'ILS' : /^RNP/.test(a) ? 'RNP' : /^(VOR|NDB|LOC)/.exec(a)?.[1] || '');
 // Colonne « piste en service · approche · minima ».
 const rlen = (p) => (p?.len ? `<div class="rlen">${p.len.toLocaleString('fr-FR')} m</div>` : '');
+// ATIS en ligne (ATIS Guru) : lien par terrain, s'ouvre dans Safari (réseau nécessaire).
+const atisLink = (ad) => (ad ? `<a class="atis" href="https://atis.guru/atis/${encodeURIComponent(ad)}" target="_blank" rel="noopener">ATIS ${esc(ad)}</a>` : '');
 function planCell(p, { dep = false, proc = null } = {}) {
   if (!p?.rwy) return NF;
-  const src = p.src === 'OFP' ? 'OFP' : p.src === 'vent' ? `vent ${esc(p.windTxt)}` : 'vent faible, piste principale';
+  const src = p.src === 'OFP' ? 'OFP' : p.src === 'notam' ? `RWY ${esc(p.ofpClosed)} OFP indisponible NOTAM` : p.src === 'vent' ? `vent ${esc(p.windTxt)}` : 'vent faible, piste principale';
   const alt = p.wind ? `<div class="muted">vent ${esc(p.windTxt)} : RWY ${esc(p.wind)} possible</div>` : '';
   if (dep) return `<b class="qfu">${esc(p.rwy)}</b> <small>(${src})</small>${proc ? ` · ${esc(proc)}` : ''}${rlen(p)}${alt}`;
   return `<b class="qfu">${esc(`${apchShort(p.apch)} ${p.rwy}`.trim())}</b> <small>(${src})</small> · <b>${esc(p.apch)}</b>${proc ? ` <small>via ${esc(proc)}</small>` : ''}${rlen(p)}${alt}<div class="mins">${p.minima.map(esc).join('<br>')}</div>`;
@@ -158,7 +160,7 @@ export function renderPrep(b, adName = (x) => x) {
   const wxRow = (label, w, l) => {
     if (!w) return null;
     const qfu = l.partial ? `${w.plan?.rwy ? planCell(w.plan, { dep: w.role === 'Départ' }) + '<br>' : ''}<small class="nf">OFP retour non chargé</small>` : planCell(w.plan, { dep: w.role === 'Départ', proc: w.proc });
-    return [`<b>${label}</b><div class="muted">[${fmtZ(w.from).slice(0, 5)}–${fmtZ(w.to).slice(0, 5)}Z]</div>`, `<div class="mono">${w.metar ? wxHi(w.metar) : NF}</div><div class="mono">${w.taf ? 'TAF ' + tafMarked(w) : NF}</div>${w.borrowed ? '<small class="muted">TAF du dossier aller</small>' : ''}`, qfu];
+    return [`<b>${label}</b><div class="muted">[${fmtZ(w.from).slice(0, 5)}–${fmtZ(w.to).slice(0, 5)}Z]</div>`, `<div class="mono">${w.metar ? wxHi(w.metar) : NF}</div><div class="mono">${w.taf ? 'TAF ' + tafMarked(w) : NF}</div>${w.borrowed ? '<small class="muted">TAF du dossier aller</small>' : ''}`, qfu + atisLink(w.ad)];
   };
   const meteo = sec(4, 'MÉTÉO DÉPART / DESTINATION / DÉGAGEMENTS', `METAR / TAF : ${L.filter((l) => !l.partial).map((l) => `${esc(l.flight)} OFP ${esc(l.ofpVersion || '?')}`).join(' · ')}`)
     + `<table class="pt wx"><thead><tr><th>Terrain</th><th>METAR · TAF</th><th>Piste en service · approche · minima</th></tr></thead><tbody>${cols.map((l, i) => {
