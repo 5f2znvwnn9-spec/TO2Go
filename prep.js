@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.11.19';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.19';
-import { abeam } from './airports.js?v=0.11.19';
-import { rwyPlan } from './rwy.js?v=0.11.19';
+import * as AB from './aviobook.js?v=0.11.20';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.20';
+import { abeam } from './airports.js?v=0.11.20';
+import { rwyPlan } from './rwy.js?v=0.11.20';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -445,6 +445,36 @@ function fuelChoice(leg, W, notams = {}, tafs = {}) {
   return { mini, proposed: mini + add, add, threats, reason, lines: [], block: f.block ?? null, taxi: f.taxi ?? null };
 }
 
+// ---------------------------------------------------------------- turbulence (briefing PNC)
+// Montée / descente : vent fort ou rafales au sol (METAR, TAF à l'heure utile), cisaillement dans le log de nav.
+// Croisière : jet (≥ 120 kt) ou forte variation de vent entre deux points du log.
+function turbulence(leg, W = {}) {
+  const out = { clb: [], crz: [], des: [] };
+  const strong = (w) => {
+    const tk = [w?.metar || '', ...(w?.groups || []).flatMap((g) => g.wx)].join(' ');
+    const g = Math.max(0, ...[...tk.matchAll(/\b\d{3}\d{2,3}G(\d{2,3})KT\b/g)].map((m) => +m[1]));
+    const k = Math.max(0, ...[...tk.matchAll(/\b(?:\d{3}|VRB)(\d{2,3})(?:G\d{2,3})?KT\b/g)].map((m) => +m[1]));
+    return g >= 25 ? `rafales ${g} kt` : k >= 20 ? `vent ${k} kt` : null;
+  };
+  const sd = strong(W.dep), sa = strong(W.dest);
+  if (sd) out.clb.push(`${sd} au départ`);
+  if (sa) out.des.push(`${sa} à l'arrivée`);
+  const wn = leg.nav?.winds || [];
+  const vec = (w) => [w.spd * Math.sin(w.dir * Math.PI / 180), w.spd * Math.cos(w.dir * Math.PI / 180)];
+  let jet = 0;
+  for (let i = 1; i < wn.length; i++) {
+    const a = wn[i - 1], b = wn[i];
+    const [ax, ay] = vec(a), [bx, by] = vec(b);
+    const d = Math.round(Math.hypot(bx - ax, by - ay));
+    const ph = b.ph === 'crz' && a.ph === 'crz' ? 'crz' : b.ph === 'des' ? 'des' : a.ph === 'clb' ? 'clb' : 'crz';
+    if (d >= (ph === 'crz' ? 30 : 40)) out[ph].push(`cisaillement ${a.spd} → ${b.spd} kt vers ${b.id}`);
+    if (b.ph === 'crz') jet = Math.max(jet, b.spd);
+  }
+  if (jet >= 120) out.crz.push(`jet ${jet} kt`);
+  for (const k of Object.keys(out)) out[k] = [...new Set(out[k])].slice(0, 2);
+  return out;
+}
+
 // ---------------------------------------------------------------- terrains en route
 function enroute(leg, tafs = {}) {
   const pts = leg.nav?.pts || [];
@@ -584,7 +614,7 @@ export function buildPreparation(dossiers, opts = {}) {
     files: dossiers.map((d) => d.fileName), pages: dossiers.reduce((a, d) => a + d.pages.length, 0),
     legs: all.map(({ wx, notams: _n, names, station: _s, outstations: _o, messages, nav, ...l }) => ({ ...l, tropo: nav?.tropo ?? null, tocTemp: nav?.tocTemp ?? null, navPts: nav?.pts || [], tte: nav?.tte || {}, levels: nav?.levels || [] })),
     wxByLeg: Object.fromEntries(Object.entries(wxByLeg).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([r, x]) => [r, x && { ...x, hz: [...x.hz.values()], groups: undefined }]))])),
-    notams: notamsSorted, company, tem, fuel, station, outstations, notices, enroute: enr, report: legs[0].report,
+    notams: notamsSorted, company, tem, fuel, turb: Object.fromEntries(all.map((l) => [l.flight, turbulence(l, wxByLeg[l.flight])])), station, outstations, notices, enroute: enr, report: legs[0].report,
     authorized: Object.entries(legs[0].outstations || {}).filter(([, o]) => /A320|Dégagement/.test(o.dest || '')).map(([icao, o]) => ({ icao, city: o.city, dest: o.dest })),
     wxAll: Object.fromEntries(Object.entries(tafs).map(([ad, w]) => [ad, { metar: w.metar, taf: w.taf, name: w.name }])),
     stationAll: Object.fromEntries(Object.keys(legs[0].station || {}).map((ad) => [ad, stationCard(legs[0].station, ad)])),

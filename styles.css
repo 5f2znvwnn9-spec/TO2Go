@@ -469,3 +469,8 @@ table.pt.sun2 td small.sw i { font-style:normal; font-weight:500; color:#445; }
 }
 .fban .fb-tl { height:56px; } .fban .fb-pt i { margin-top:-6px; }
 @media (max-width:600px) { .fban .fb-tl { height:52px; } }
+/* v0.11.20 : turbulence briefing PNC */
+.ppv .turbc { margin-bottom:6px; } .ppv .turbc .tleg { font-weight:800; color:#1a7a3e; }
+.ppv .tchips { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+.ppv .tchip { border:1.5px solid #f29900; background:#fff; color:#8a5a00; border-radius:14px; padding:3px 10px; font-size:13px; font-weight:700; }
+.ppv .tchip.on { background:#f29900; color:#fff; }

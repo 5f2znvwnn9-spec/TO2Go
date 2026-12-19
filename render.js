@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.19';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.20';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -23,6 +23,15 @@ const puces = (k, txt) => {
   const p = String(txt || '').split(/\s*;\s*|\.\s+(?=[A-ZÀ-Ý])/).map((x) => x.trim().replace(/\.$/, '')).filter(Boolean).slice(0, 4);
   return p.length ? `<div class="tp"><b>${k}</b><ul>${p.map((x) => `<li>${fr(x)}</li>`).join('')}</ul></div>` : '';
 };
+// Turbulence pour le briefing PNC : phases détectées (vent au sol, log de nav) + phases cochées d'après la SIGWX.
+const PH = [['clb', 'en montée'], ['crz', 'en croisière'], ['des', 'en descente']];
+function turbCell(l, t = {}) {
+  let man = [];
+  try { man = JSON.parse(localStorage.getItem('turb:' + l.flight) || '[]'); } catch { man = []; }
+  const lines = PH.filter(([k]) => t[k]?.length || man.includes(k)).map(([k, lab]) => `<div><b>Possibles ${lab}</b>${t[k]?.length ? ' · ' + esc(t[k].join(', ')) : ''}${man.includes(k) ? ' · SIGWX' : ''}</div>`);
+  const chips = PH.map(([k, lab]) => `<button class="tchip${man.includes(k) ? ' on' : ''}" data-turb="${esc(l.flight)}" data-ph="${k}">SIGWX ${lab.replace('en ', '')}</button>`).join('');
+  return `<div class="turbc"><div class="tleg">${esc(l.flight)}</div>${lines.join('') || '<div>Pas de turbulence détectée</div>'}<div class="tchips">${chips}</div></div>`;
+}
 const LEVEL = { 'élevé': 'hi', 'modéré': 'mid', 'faible': 'lo', 'temps froid': 'yel' };
 const fr = (s) => esc(s);
 // Valeurs des fiches STATION INFO en français.
@@ -227,7 +236,7 @@ export function renderPrep(b, adName = (x) => x) {
     ['<b>Avion</b>', `${esc(A.reg || '')} ${A.prev ? `arrive de ${esc(city(A.prev.dep))} (${esc(A.prev.flight)}) à ${fmtLT(A.prev.sta, A.dep)} LT` : ''}`],
     ['<b>Vol</b>', `${trip ? trip + ' de vol' : NF} · ${A.pax ? esc(A.pax) + ' PAX' : 'PAX ' + NF}${rep?.gate ? ` · poste ${esc(A.depIata || A.dep)} <b>${esc(rep.gate)}</b>` : ''}`],
     ['<b>Météo</b>', [wA.dep && `${esc(city(A.dep))} : ${esc(wA.dep.short || 'RAS')}`, wA.dest && `${esc(city(A.dest))} : ${esc(wA.dest.short || 'RAS')}`, wA.altn && `${esc(city(A.altn))} : ${esc(wA.altn.short || 'RAS')}`].filter(Boolean).join('. ') + '.'],
-    ['<b>Turbulence</b>', NF],
+    ['<b>Turbulence</b>', cols.map((l) => turbCell(l, b.turb?.[l.flight])).join('')],
   ]);
 
   // 12 · FMS : pages MCDU (INIT, INIT FUEL PRED, DEPARTURE, ARRIVAL, STATUS). Une case sans donnée n'est pas affichée.
