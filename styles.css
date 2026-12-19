@@ -436,3 +436,36 @@ table.pt.sun2 td small.sw i { font-style:normal; font-weight:500; color:#445; }
 .apd.grn { background:#1fa84f; } .apd.yel { background:#f4c20d; } .apd.org { background:#f29900; } .apd.red { background:#d93025; }
 .tlw { color:#fff; background:#d93025; font-weight:800; padding:1px 6px; border-radius:4px; display:inline-block; margin-top:2px; }
 .mcc { color:#d93025; }
+/* v0.11.18 : bandeau de vol sobre (fond bleu ardoise, OACI, profil, frise des heures) */
+.fban { position:relative; background:#24465f; color:#fff; border-radius:10px; padding:14px 16px 64px; margin:8px 0; display:grid; grid-template-columns:1fr 1fr; min-height:190px; font-family:inherit; }
+.fban .fb-ad .fb-icao { font-size:40px; font-weight:800; letter-spacing:.5px; line-height:1; }
+.fban .fb-ad.r { text-align:right; }
+.fban .fb-city { font-size:13px; font-weight:700; margin-top:6px; }
+.fban .fb-ic { display:inline-block; font-size:22px; color:#8fd3ff; margin-right:10px; vertical-align:middle; }
+.fban .fb-ic.to { transform:rotate(-25deg); } .fban .fb-ic.ld { transform:rotate(25deg); }
+.fban .fb-mid { grid-column:1 / 3; text-align:center; font-size:14px; line-height:1.6; margin-top:-8px; position:relative; z-index:1; }
+.fban .fb-fl { font-size:26px; font-weight:800; margin-bottom:4px; }
+.fban .fb-ofp { display:inline-block; border:2px solid #8fd3ff; border-radius:12px; padding:0 8px; font-weight:800; color:#d9f1ff; margin-bottom:4px; }
+.fban .fb-prof { position:absolute; left:16px; right:16px; bottom:52px; width:calc(100% - 32px); height:90px; }
+.fban .fb-tl { position:absolute; left:16px; right:16px; bottom:8px; height:46px; }
+.fban .fb-pt { position:absolute; transform:translateX(-50%); text-align:center; top:0; }
+.fban .fb-pt i { display:block; width:12px; height:12px; border-radius:50%; background:#8fd3ff; margin:-7px auto 4px; }
+.fban .fb-pt b { display:block; font-size:13px; } .fban .fb-pt span { font-size:14px; }
+.fban .fb-pt:first-child { transform:none; text-align:left; } .fban .fb-pt:first-child i { margin-left:0; }
+.fban .fb-pt:last-child { transform:translateX(-100%); text-align:right; } .fban .fb-pt:last-child i { margin-right:0; }
+@media (max-width:600px) {
+  .fban { padding:10px 10px 60px; min-height:170px; }
+  .fban .fb-ad .fb-icao { font-size:28px; } .fban .fb-ic { font-size:16px; margin-right:4px; }
+  .fban .fb-city { font-size:10.5px; } .fban .fb-fl { font-size:20px; } .fban .fb-mid { font-size:12.5px; margin-top:4px; }
+  .fban .fb-prof, .fban .fb-tl { left:10px; right:10px; width:calc(100% - 20px); }
+  .fban .fb-pt b { font-size:11px; } .fban .fb-pt span { font-size:12px; }
+}
+.fban { min-height:232px; padding-bottom:16px; }
+.fban .fb-mid { position:absolute; left:0; right:0; top:44px; margin:0; }
+.fban .fb-prof { height:120px; bottom:52px; }
+@media (max-width:600px) {
+  .fban { min-height:206px; }
+  .fban .fb-mid { top:40px; } .fban .fb-prof { height:104px; bottom:50px; }
+}
+.fban .fb-tl { height:56px; } .fban .fb-pt i { margin-top:-6px; }
+@media (max-width:600px) { .fban .fb-tl { height:52px; } }

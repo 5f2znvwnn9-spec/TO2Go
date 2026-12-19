@@ -1,12 +1,12 @@
 // Lecture d'un dossier de vol AvioBook (export PDF Transavia, un leg par dossier).
-// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.11.178:15 », pages Overview,
+// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.11.198:15 », pages Overview,
 // Messages, OFP Lido, Weather et Notams classés par rôle de terrain.
 
 const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
 export const isAvioBook = (text) => /\bTO\d{3,4}[A-Z]?\s+>>\s+[A-Z]{4}\s+>>\s+[A-Z]{4}\s+>>/.test(text);
 
-// « Dec 17, 20.11.178:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
+// « Dec 17, 20.11.198:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
 export function parseDate(s) {
   const m = /\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})(?: (\d{2}):(\d{2}))?/.exec(s || '');
   if (!m) return null;
@@ -170,7 +170,20 @@ export function parseLido(t) {
     depElev: num(/FROM: [A-Z]{4} ELEV \+?(-?\d+)/), destElev: num(/TO: [A-Z]{4} ELEV \+?(-?\d+)/),
     depRwy: mftr?.[2] || null, sid: mftr && /\d[A-Z]$/.test(mftr[3]) ? mftr[3] : null,
     arrRwy: mftr?.[5] || null, star: last && /^[A-Z]{2,5}\d[A-Z]$/.test(last) ? last : fplStar || null,
+    altOpts: parseAltSummary(t),
   };
+}
+
+// ALTERNATE SUMMARY de l'OFP : dégagements possibles avec distance, niveau, temps et carburant.
+export function parseAltSummary(t) {
+  const i = t.indexOf('ALTERNATE SUMMARY');
+  if (i < 0) return [];
+  const z = t.slice(i, i + 2500);
+  const out = [];
+  for (const m of z.matchAll(/(INFO\/)?([A-Z]{4})\/(\d{2}[LRC]?)\s+(\d{2,4})\s+(\d{3})\s+[HT]\d{3}\s+(\d{4})\s+(\d{3,5})\b/g)) {
+    if (!out.some((o) => o.ad === m[2])) out.push({ ad: m[2], rwy: m[3], dist: +m[4], fl: +m[5], time: m[6], fuel: +m[7], info: !!m[1] });
+  }
+  return out;
 }
 
 // Équipage : page GENERAL DECLARATION (noms suivis de « DEP / ARR »).

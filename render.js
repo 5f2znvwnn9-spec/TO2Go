@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.17';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.19';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -61,26 +61,22 @@ const crzFl = (l) => { const o = l.fl || l.crzAlt || null; const f = [...(l.rout
 const lastFix = (l) => (l.route || '').split(' ').filter((x) => x && x !== 'DCT' && !/^[A-Z]{4}(\/\w+)?$/.test(x) && !/^[A-Z]{1,2}\d{1,4}$/.test(x)).map((x) => x.split('/')[0]).slice(-1)[0] || null;
 
 function missionCard(l, b) {
-  const delta = l.eta && l.sta ? Math.round((l.eta - l.sta) / 60000) : null;
-  const ofp = l.partial ? 'OFP non chargé' : `OFP ${esc(l.ofpVersion || '?')} · ${esc(l.ofpTime || '')}${l.released === false ? ' · provisoire' : ''}`;
-  const alt = l.partial ? '' : `ALTN ${esc(l.altn || '—')} ${esc(l.altnName || '')}${l.fuel?.altn ? ` (${kg(l.fuel.altn)} kg)` : ''}${l.era ? ` · ERA ${esc(l.era)} ${esc(l.eraName || '')}` : ''}`;
-  return `<div class="mission">
-    <div class="m-top">
-      <div><div class="big">✈ ${esc(l.dep)}</div><div class="sub">${esc(l.depIata || '')} · ${esc((l.depName || '').toUpperCase())}</div></div>
-      <div class="m-mid"><div class="fl">${esc(l.flight)}</div>
-        <span class="pill2">${ofp}</span>
-        <div class="sub"><b>FLIGHT TIME</b> ${l.trip ? hm(l.trip) : '—'} · <b>BLOCK OFP</b> ${l.fuel?.block ? kg(l.fuel.block) + ' kg' : '—'} · <b>FL</b> ${esc(crzFl(l) || '—')}</div></div>
-      <div class="r"><div class="big">${esc(l.dest)}</div><div class="sub">${esc(l.destIata || '')} · ${esc((l.destName || '').toUpperCase())}</div><div class="sub">${alt}</div></div>
-    </div>
-    <svg class="arc" viewBox="0 0 100 10" preserveAspectRatio="none"><path d="M0 9 C 25 9, 30 1, 50 1 S 75 9, 100 9" fill="none" stroke="#8fd7ff" stroke-width="0.6" stroke-dasharray="1 1"/></svg>
-    <div class="tl">
-      <div><small>● STD</small><b>${fmtZ(l.std)}</b></div>
-      <div class="box"><small>départ prévu</small>${l.partial ? '—' : `RWY ${v(l.depRwy)} · <b>${v(l.sid)}</b>`}</div>
-      <div><small>● ETOT</small><b>${fmtZ(l.etot)}</b></div>
-      <div><small>● ELDT</small><b>${fmtZ(l.eldt)}</b></div>
-      <div class="box"><small>arrivée prévue</small>${l.partial ? '—' : `${l.star ? `<b>${esc(l.star)}</b>` : `<span class="nf">pas de STAR dans l'OFP</span>${lastFix(l) ? ` · via <b>${esc(lastFix(l))}</b>` : ''}`} · RWY ${v(l.arrRwy)}`}</div>
-      <div class="r"><small>${l.eta ? 'ETA' : 'STA'}</small><b>${fmtZ(l.eta ?? l.sta)}</b>${l.eta ? `<small>STA ${fmtZ(l.sta)}${delta ? ` (${delta > 0 ? '+' : '−'}${Math.abs(delta)} min)` : ''}</small>` : ''}</div>
-    </div></div>`;
+  // Bandeau sobre façon EFB : OACI + ville, vol au centre (OFP, temps de vol, bloc, FL), profil et frise des heures.
+  const hhmm = (t) => (t ? fmtZ(t).slice(0, 5) : '');
+  const ofp = l.partial ? null : `OFP ${esc(l.ofpVersion || '?')}${l.ofpTime ? ' ' + esc(String(l.ofpTime).replace(':', '')) : ''}`;
+  const pts = [['STD', l.std], ['ETOT', l.etot], ['ELDT', l.eldt]].filter(([, t]) => t);
+  const tail = [['STA', l.sta], ['ETA', l.eta]].filter(([, t]) => t).sort((x, y) => x[1] - y[1]);
+  const pos = [2, 24, 72];
+  const all = [...pts.map((p, i) => [...p, pos[i]]), ...tail.map((p, i) => [...p, tail.length === 1 ? 98 : [85, 98][i]])];
+  const city = (iata, name, rev) => esc([iata, (name || '').toUpperCase()].filter(Boolean)[rev ? 'reverse' : 'slice']().join(' - '));
+  return `<div class="fban">
+    <div class="fb-ad"><div class="fb-icao"><span class="fb-ic to">✈</span>${esc(l.dep)}</div><div class="fb-city">${city(l.depIata, l.depName)}</div></div>
+    <div class="fb-ad r"><div class="fb-icao"><span class="fb-ic ld">✈</span>${esc(l.dest)}</div><div class="fb-city">${city(l.destIata, l.destName, true)}</div></div>
+    <div class="fb-mid"><div class="fb-fl">${esc(l.flight)}</div>${ofp ? `<span class="fb-ofp">${ofp}</span>` : ''}
+      ${l.trip ? `<div><b>FLIGHT TIME:</b> ${hm(l.trip).replace(/h(\d+)$/, "h $1m")}</div>` : ''}${l.fuel?.block ? `<div><b>BLOCK</b> ${kg(l.fuel.block)} KG</div>` : ''}${crzFl(l) ? `<div><b>FL:</b> ${esc(String(crzFl(l)).split(' → ').pop())}</div>` : ''}</div>
+    <svg class="fb-prof" viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 18 L24 18 C 32 18, 35 4, 43 4 L 53 4 C 61 4, 64 18, 72 18 L100 18" fill="none" stroke="#8fd3ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
+    <div class="fb-tl">${all.map(([k, t, x]) => `<div class="fb-pt" style="left:${x}%"><i></i><b>${k}</b><span>${hhmm(t)}</span></div>`).join('')}</div>
+  </div>`;
 }
 
 export function renderPrep(b, adName = (x) => x) {
