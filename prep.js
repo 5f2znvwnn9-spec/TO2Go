@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.11.16';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.16';
-import { abeam } from './airports.js?v=0.11.16';
-import { rwyPlan } from './rwy.js?v=0.11.16';
+import * as AB from './aviobook.js?v=0.11.17';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.11.17';
+import { abeam } from './airports.js?v=0.11.17';
+import { rwyPlan } from './rwy.js?v=0.11.17';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -368,7 +368,7 @@ function buildTem(legs, wxByLeg, notams) {
 // ---------------------------------------------------------------- carburant : choix sous l'angle des menaces (TEM)
 // Chaque menace identifiée a un effet carburant chiffré à partir de l'OFP :
 // attente = consommation de la réserve finale (FINAL / 30 min), roulage = TAXI de l'OFP, LVP = Manex A 08-01-07 ligne 1 (+300 kg).
-function fuelChoice(leg, W, notams = {}) {
+function fuelChoice(leg, W, notams = {}, tafs = {}) {
   const f = leg.fuel || {};
   const mini = f.tof ?? null;
   if (!mini) return { mini: null, proposed: null, threats: [], lines: ['Plan TOF non trouvé dans l\'OFP.'] };
@@ -384,9 +384,32 @@ function fuelChoice(leg, W, notams = {}) {
   if (dep?.temp != null && dep.temp <= 3 && wet) T('modéré', `Dégivrage possible à ${leg.dep}`, `OAT ${dep.temp} °C avec précipitations ou brume : roulage et attente au dégivrage plus longs.`, f.taxi || 200);
   const hz = dest?.hz || new Map();
   const destBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => hz.has(k));
-  if (hz.has('ts')) T('élevé', `Orages / CB à l'arrivée ${leg.dest}`, 'Contournements et attente possibles à l\'arrivée (TAF).', kgMin(15));
-  else if (destBad.length) T('élevé', `Arrivée dégradée à ${leg.dest} (${destBad.map((k) => hz.get(k).toLowerCase()).join(', ')})`, 'LVP ou attente probables à l\'ETA : prévoir 15 min d\'attente.', kgMin(15));
-  else if (hz.has('gust')) T('modéré', `Rafales à l'arrivée ${leg.dest}`, 'Approche plus exigeante, remise de gaz possible : prévoir 5 min.', kgMin(5));
+  const dTok = toks(dest);
+  const visMin = Math.min(...dTok.filter((x) => /^\d{4}$/.test(x)).map(Number), 9999);
+  const lvpDest = hz.has('fg') || visMin <= 1000 || dTok.some((x) => /^(?:VV|BKN|OVC)00[0-2]$/.test(x));
+  // Matrice Manex A 08-01-07 : ligne 4 (CB / orage à destination : +500 kg A320), ligne 3 (VIS ≤ 1 000 m ou LVP : +1 000 kg minimum).
+  if (hz.has('ts')) T('élevé', `Orages / CB à l'arrivée ${leg.dest}`, 'TAF avec TS ou CB vers l\'ETA. Contournements et attente probables. Manex A 08-01-07, ligne 4.', 500);
+  if (lvpDest) T('élevé', `LVP possibles à l'arrivée ${leg.dest}`, `TAF ${visMin < 9999 ? visMin + ' m' : 'brouillard / plafond bas'} vers l'ETA. Attente et approche LVP probables. Manex A 08-01-07, ligne 3 (minimum).`, 1000);
+  else if (destBad.length && !hz.has('ts')) T('élevé', `Arrivée dégradée à ${leg.dest} (${destBad.map((k) => hz.get(k).toLowerCase()).join(', ')})`, 'Attente probable à l\'ETA. Prévoir 15 min.', kgMin(15));
+  else if (hz.has('gust')) T('modéré', `Rafales à l'arrivée ${leg.dest}`, 'Approche plus exigeante. Remise de gaz possible : prévoir 5 min.', kgMin(5));
+  // Brouillard du soir à Orly : menace retenue dès 3 indices.
+  const etaZ = leg.eta ?? leg.sta;
+  if (leg.dest === 'LFPO' && !lvpDest && etaZ && new Date(etaZ).getUTCHours() >= 15) {
+    const met = dest?.metar || tafs.LFPO?.metar || '';
+    const td = /\s(M?\d{2})\/(M?\d{2})\s/.exec(` ${met} `);
+    const spread = td ? +td[1].replace('M', '-') - +td[2].replace('M', '-') : null;
+    const wk = /\b(?:\d{3}|VRB)(\d{2})(?:G\d{2})?KT\b/.exec(met);
+    const cdg = `${tafs.LFPG?.metar || ''} ${tafs.LFPG?.taf || ''}`;
+    const tafO = dest?.taf || tafs.LFPO?.taf || '';
+    const ind = [
+      spread != null && spread <= 2 && `T/Td ${spread} °C`,
+      wk && +wk[1] <= 5 && `vent ${+wk[1]} kt`,
+      /\b(NSC|SKC|CAVOK|FEW\d{3})\b/.test(tafO.split(/BECMG|TEMPO/).slice(1).join(' ')) && 'ciel qui se dégage',
+      /\b(BR|FG|BCFG|MIFG)\b/.test(cdg) && 'CDG en BR/FG',
+      /\b(BR|FG|BCFG|MIFG)\b/.test(tafO) && 'TAF Orly avec BR/FG',
+    ].filter(Boolean);
+    if (ind.length >= 3) T('élevé', 'Brouillard du soir possible à Orly', `${ind.join(', ')}. Manex A 08-01-07, ligne 3 (minimum).`, 1000);
+  }
   const altBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => altn?.hz?.has(k));
   if (altBad.length) T(destBad.length ? 'élevé' : 'modéré', `Dégagement ${leg.altn} lui aussi dégradé (${altBad.map((k) => altn.hz.get(k).toLowerCase()).join(', ')})`, destBad.length ? 'Même masse d\'air que la destination : envisager un dégagement plus éloigné et le carburant qui va avec (nouvel OFP).' : 'Vérifier les minima de planification du dégagement.', 0);
   const eta = leg.eta ?? leg.sta;
@@ -500,7 +523,17 @@ export function buildPreparation(dossiers, opts = {}) {
   const tem = buildTem(all, wxByLeg, notams);
   const fuel = Object.fromEntries(all.map((l) => [l.flight, l.partial
     ? { mini: null, proposed: null, lines: [`OFP du ${l.flight} non chargé : bloc prévu ${l.fuel?.block ? l.fuel.block.toLocaleString('fr-FR') + ' kg' : 'non trouvé'} (dossier aller). Charger son dossier pour le calcul.`] }
-    : fuelChoice(l, wxByLeg[l.flight], notams)]));
+    : fuelChoice(l, wxByLeg[l.flight], notams, tafs)]));
+  // Les menaces carburant fortes (matrice 08-01-07) ont aussi leur ligne TEM avec la mitigation.
+  const MIT = [
+    [/^Orages/, (l, t) => `Emporter +${t.kg} kg (ligne 4) ; contourner au radar ; briefer la remise de gaz et le dégagement ${l.altn || ''}`],
+    [/^LVP possibles à l'arrivée|^Brouillard du soir/, (l, t) => `Emporter +${t.kg} kg minimum (ligne 3) ; briefer LVP et CAT II/III ; +350 kg par tranche de 10 min de retard (ligne 5) ; vérifier ALTN ${l.altn || ''}`],
+  ];
+  for (const l of all) for (const t of fuel[l.flight]?.threats || []) {
+    const m = MIT.find(([re]) => re.test(t.title));
+    if (m && !tem.some((x) => x.title === t.title)) tem.push({ level: t.level, title: t.title, why: t.why, parade: m[1](l, t) });
+  }
+  tem.sort((a, b) => (LVL[a.level] ?? 9) - (LVL[b.level] ?? 9));
 
   // Fiche escale
   const ads = uniq(all.flatMap((l) => [l.dep, l.dest]));

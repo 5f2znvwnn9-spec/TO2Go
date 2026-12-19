@@ -1,12 +1,12 @@
 // Lecture d'un dossier de vol AvioBook (export PDF Transavia, un leg par dossier).
-// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.11.168:15 », pages Overview,
+// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.11.178:15 », pages Overview,
 // Messages, OFP Lido, Weather et Notams classés par rôle de terrain.
 
 const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
 export const isAvioBook = (text) => /\bTO\d{3,4}[A-Z]?\s+>>\s+[A-Z]{4}\s+>>\s+[A-Z]{4}\s+>>/.test(text);
 
-// « Dec 17, 20.11.168:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
+// « Dec 17, 20.11.178:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
 export function parseDate(s) {
   const m = /\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})(?: (\d{2}):(\d{2}))?/.exec(s || '');
   if (!m) return null;
@@ -29,8 +29,8 @@ export function parseOverview(t) {
   const prev = /PREVIOUS LEG DEP: ([A-Z]{4})[^\n]*\nSTD: ([^\n]+)\n(TO\d+)\s*\nDEST: ([A-Z]{4})[^\n]*\nSTA: ([^\n]+)/.exec(t);
   const next = /NEXT LEG DEP: ([A-Z]{4})[^\n]*\nSTD: ([^\n]+)\n(?:[^\n]*\n)?(TO\d+)\s*\nDEST: ([A-Z]{4})[^\n]*\nSTA: ([^\n]+)/.exec(t);
   const routeM = /ATC Route ([\s\S]*?)\n(?:DEST ALT|ENR ALT|GDIS)/.exec(t);
-  const mel = [...t.matchAll(/^MEL : (\d{2}-\d{2}-\d{2}[A-Z]?)\s*\nLIB : ([^\n]+)(?:\nOPERATIONN?AL PROCEDURE : (\w+))?/gm)]
-    .map((m) => ({ ref: m[1], label: m[2].trim(), ops: m[3] === 'YES' }));
+  const mel = [...t.matchAll(/^MEL : (\d{2}-\d{2}-\d{2}[A-Z]?)\s*\nLIB : ([^\n]+)((?:\n(?:OPERATIONN?AL|MAINTENANCE) PROCEDURE : \w+)*)/gm)]
+    .map((m) => ({ ref: m[1], label: m[2].replace(/\s*\((?:M|O)\)\s*/g, ' ').trim(), ops: /OPERATIONN?AL PROCEDURE : YES/.test(m[3]) || /\(O\)/.test(m[2]), mx: /MAINTENANCE PROCEDURE : YES/.test(m[3]) || /\(M\)/.test(m[2]) }));
   const ofpLine = val(/^OFP version ([^\n]+)/m, t);
   const status = val(/OFP REV \d+ \S+ - (\w+)/, t);
   return {

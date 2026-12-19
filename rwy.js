@@ -63,6 +63,9 @@ export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], 
   if (cat2) minima.push('Cat II : DH 100 ft · RVR 300 m');
   if (cat3) { const m = /\[(\d+)'-(\d+)\]/.exec(cat3); minima.push(m ? `Cat III : DH ${m[1]} ft · RVR ${m[2]} m` : 'Cat III disponible'); }
   const lenFt = rwys.find(([id]) => id === rwy)?.[2];
+  const hdgR = rwys.find(([id]) => id === rwy)?.[1];
+  const hwR = w && w.dir != null && hdgR != null ? hw(w.dir, w.gust || w.kt, hdgR) : null;
+  const tl = hwR != null && hwR < -1 ? Math.round(-hwR) : null;
   const len = lenFt ? Math.round(lenFt * 0.3048 / 10) * 10 : null;
-  return { rwy, src, len, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
+  return { rwy, src, len, tl, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
 }

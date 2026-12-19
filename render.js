@@ -1,7 +1,7 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.16';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.11.17';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -18,6 +18,11 @@ const bul = (items) => `<ul class="b">${items.filter(Boolean).map((x) => `<li>${
 const lib = (q, label) => `<button class="link" data-libsearch="${esc(q)}">📖 ${esc(label || q)}</button>`;
 const mono = (s) => `<span class="mono">${s}</span>`;
 const noRef = (x) => String(x || '').replace(/\s*\(?\b[0-9A-Z]{1,3}\d{2,5}\/\d{2}\b\)?/g, '');
+// TEM : 2 à 4 puces courtes par rubrique, jamais de paragraphe.
+const puces = (k, txt) => {
+  const p = String(txt || '').split(/\s*;\s*|\.\s+(?=[A-ZÀ-Ý])/).map((x) => x.trim().replace(/\.$/, '')).filter(Boolean).slice(0, 4);
+  return p.length ? `<div class="tp"><b>${k}</b><ul>${p.map((x) => `<li>${fr(x)}</li>`).join('')}</ul></div>` : '';
+};
 const LEVEL = { 'élevé': 'hi', 'modéré': 'mid', 'faible': 'lo', 'temps froid': 'yel' };
 const fr = (s) => esc(s);
 // Valeurs des fiches STATION INFO en français.
@@ -58,7 +63,7 @@ const lastFix = (l) => (l.route || '').split(' ').filter((x) => x && x !== 'DCT'
 function missionCard(l, b) {
   const delta = l.eta && l.sta ? Math.round((l.eta - l.sta) / 60000) : null;
   const ofp = l.partial ? 'OFP non chargé' : `OFP ${esc(l.ofpVersion || '?')} · ${esc(l.ofpTime || '')}${l.released === false ? ' · provisoire' : ''}`;
-  const alt = l.partial ? '' : `ALT 1 ${esc(l.altn || '—')} ${esc(l.altnName || '')}${l.fuel?.altn ? ` (${kg(l.fuel.altn)} kg)` : ''}${l.era ? ` · ERA ${esc(l.era)} ${esc(l.eraName || '')}` : ''}`;
+  const alt = l.partial ? '' : `ALTN ${esc(l.altn || '—')} ${esc(l.altnName || '')}${l.fuel?.altn ? ` (${kg(l.fuel.altn)} kg)` : ''}${l.era ? ` · ERA ${esc(l.era)} ${esc(l.eraName || '')}` : ''}`;
   return `<div class="mission">
     <div class="m-top">
       <div><div class="big">✈ ${esc(l.dep)}</div><div class="sub">${esc(l.depIata || '')} · ${esc((l.depName || '').toUpperCase())}</div></div>
@@ -124,7 +129,7 @@ export function renderPrep(b, adName = (x) => x) {
     return `${esc(ad)} : ${a} (Management Outstations)${s?.mxA320 ? ` · station info : A320neo <b>${esc(s.mxA320)}</b>` : ''}`;
   };
   const tech = sec(2, `ÉTAT TECHNIQUE · ${A.reg || ''}`) + table([
-    ['<b>MEL</b>', mel.length ? bul(mel.map((m) => `<b>${esc(m.ref)}</b> ${esc(m.label)}${m.ops ? ' · <span class="tag warn">(O) procédure opérationnelle</span>' : ' · sans procédure opérationnelle'}`)) : '<b>NIL</b>'],
+    ['<b>MEL</b>', mel.length ? bul(mel.map((m) => `<b>${esc(m.ref)}</b> ${esc(m.label)}${m.ops ? ' <b>(o)</b>' : ''}${m.mx ? ' <b>(m)</b> · <b class="mcc">Appeler le MCC</b>' : ''}`)) : '<b>NIL</b>'],
     ['<b>CDL</b>', '<b>NIL</b>'],
     ['<b>Mécanique</b>', bul([...new Set(L.flatMap((l) => [l.dep, l.dest]))].map(mx))],
   ]);
@@ -205,7 +210,7 @@ export function renderPrep(b, adName = (x) => x) {
   // 9 · TEM
   const tem = sec(9, 'TEM')
     + (b.tem.length ? b.tem.map((t, i) => `<div class="tem ${LEVEL[t.level]}"><div class="dot"></div><div><b class="tt">${esc(t.title.toUpperCase())}</b>
-      <div><b>Pourquoi</b> : ${fr(noRef(t.why))}</div><div><b>Parade</b> : ${fr(t.parade)}</div></div></div>`).join('') : '<p class="muted">Aucune menace particulière détectée.</p>');
+      ${puces('Pourquoi', noRef(t.why))}${puces('Mitigation', t.parade)}</div></div>`).join('') : '<p class="muted">Aucune menace particulière détectée.</p>');
 
   // 10 · FUEL
   const fuel = sec(10, 'FUEL', 'chapitre clé') + table([
@@ -277,8 +282,18 @@ export function renderPrep(b, adName = (x) => x) {
   // 13 · TERRAINS EN ROUTE
   const enr = sec(13, 'TERRAINS EN ROUTE') + L.filter((l) => !l.partial).map((l, li, arr) => {
     const e = b.enroute?.[l.flight] || { rows: [], dropped: [] };
-    const rowsH = (rows) => rows.map((r) => `<tr><td class="lab"><b class="adc">${esc(r.ad)}</b>${r.role ? ` <b>${r.role}</b>` : ''}</td>
-      <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? 'TAF ' + stab(r.tafWin) : ''}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(`${apchShort(r.plan.apch)} ${r.plan.rwy}`.trim())}</b>${r.plan.apch && r.plan.apch !== apchShort(r.plan.apch) ? ` <small>${esc(r.plan.apch)}</small>` : ''}${rlen(r.plan)}` : NF}</td></tr>`).join('');
+    // Pastille terrain : vert (≥ 1 500 m et ≥ 1 000 ft), jaune, orange (aux minima), rouge (sous les minima ou sans piste).
+    const pastille = (r) => {
+      const tk = String(r.tafWin || '').split(/\s+/);
+      const vis = Math.min(...tk.filter((x) => /^\d{4}$/.test(x)).map(Number), 9999);
+      const ceil = Math.min(...tk.map((x) => /^(?:BKN|OVC|VV)(\d{3})/.exec(x)).filter(Boolean).map((m) => +m[1]), 999);
+      if (!r.plan?.rwy || vis < 550 || ceil < 2) return 'red';
+      if (vis < 800 || ceil <= 2) return 'org';
+      if (vis >= 1500 && ceil >= 10) return 'grn';
+      return 'yel';
+    };
+    const rowsH = (rows) => rows.map((r) => `<tr><td class="lab"><span class="apd ${pastille(r)}"></span><b class="adc">${esc(r.ad)}</b>${r.role ? ` <b>${r.role}</b>` : ''}</td>
+      <td class="mono">${b.wxAll?.[r.ad]?.metar ? `<div class="dim">${esc(b.wxAll[r.ad].metar.replace(/^(METAR |SPECI )?[A-Z]{4} /, ''))}</div>` : ''}${r.tafWin ? 'TAF ' + stab(r.tafWin) : ''}</td><td>${r.plan?.rwy ? `<b class="qfu">${esc(`${apchShort(r.plan.apch)} ${r.plan.rwy}`.trim())}</b>${r.plan.apch && r.plan.apch !== apchShort(r.plan.apch) ? ` <small>${esc(r.plan.apch)}</small>` : ''}${r.plan.tl ? ` · <b>TL ${r.plan.tl} kt</b>` : ''}${rlen(r.plan)}${r.plan.tl > 15 ? '<div class="tlw">circling à envisager</div>' : ''}` : NF}</td></tr>`).join('');
     const enRows = e.rows.filter((r) => !r.role), alt = e.rows.filter((r) => r.role);
     return `<table class="pt wx"><thead><tr><th>Terrain</th><th>TAF au passage (OFP ${esc(l.ofpVersion || '?')})</th><th>QFU · approche</th></tr></thead><tbody>
       <tr class="grp"><td colspan="3">${L.length > 1 ? (l === L[0] ? 'ALLER ' : 'RETOUR ') : ''}${esc(l.flight)}</td></tr>${rowsH(enRows)}
