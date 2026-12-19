@@ -1,12 +1,12 @@
 // Lecture d'un dossier de vol AvioBook (export PDF Transavia, un leg par dossier).
-// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.11.238:15 », pages Overview,
+// Repères : en-tête « TO7998 >> LFPO >> LMML >> Dec 17, 20.11.248:15 », pages Overview,
 // Messages, OFP Lido, Weather et Notams classés par rôle de terrain.
 
 const MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
 
 export const isAvioBook = (text) => /\bTO\d{3,4}[A-Z]?\s+>>\s+[A-Z]{4}\s+>>\s+[A-Z]{4}\s+>>/.test(text);
 
-// « Dec 17, 20.11.238:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
+// « Dec 17, 20.11.248:15 » -> horodatage UTC (ms). Les heures AvioBook sont en UTC.
 export function parseDate(s) {
   const m = /\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})(?: (\d{2}):(\d{2}))?/.exec(s || '');
   if (!m) return null;
@@ -164,6 +164,7 @@ export function parseLido(t) {
       tankering: num(/^TANKERING (\d+)/m), tof: num(/^PLN TOF (\d+)/m), taxi: num(/^TAXI (\d+)/m), block: num(/^BLOCK (\d+)/m),
     },
     zfw: num(/ESTIMATED ZFW (\d+)/), law: num(/ESTIMATED ZFW \d+ LAW (\d+)/), tow: num(/ESTIMATED ZFW \d+ LAW \d+ TOW (\d+)/),
+    zfwSens: [...z.matchAll(/(?:^|\n)ZFW (\d{5}) : PLN TOF (\d+)\/TRIP (\d+)/g)].map((m) => ({ zfw: +m[1], tof: +m[2], trip: +m[3] })),
     maxZfw: num(/MAXIMUM ZFW (\d+)/), maxTow: num(/MAXIMUM ZFW \d+ LAW \d+ TOW (\d+)/),
     ffFactor: (/F-F FACTOR ([+\-]?[\d.]+)/.exec(z) || [])[1] || null,
     isa: (/AVG ISA ?:? ?([PM]\d+)/.exec(z) || [])[1] || null,
