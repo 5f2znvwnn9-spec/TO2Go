@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.11.24';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.11.24';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.0';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.0';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan, withAtis } from './rwy.js?v=0.11.24';
+import { rwyPlan, withAtis } from './rwy.js?v=0.12.0';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -349,16 +349,23 @@ function buildPanel(leg, i, n) {
     <div class="if-sun ppv"><div class="sun-top"><b>LEVER / COUCHER DU SOLEIL</b><label>Décollage <b class="sun-to-v"></b></label></div>
       <input class="sun-to" type="range" min="-360" max="360" step="5" value="0">
       <div class="if-sun-res"></div></div>
-    <div class="legh sub">Carte de route</div>
-    <div class="if-bar"><label>Décollage (Z) <input class="if-to" type="time"></label>
+    <div class="if-views"><button data-view="map" class="active">Carte</button>${CHARTS.map(([k, t]) => `<button data-view="${k}">${k === 'euroc' ? 'EUROC' : k === 'vprof' ? 'Coupe verticale' : t}</button>`).join('')}</div>
+    <div class="if-view" data-v="map"><div class="if-bar"><label>Décollage (Z) <input class="if-to" type="time"></label>
       <button class="small if-live" title="Position estimée à l'heure actuelle (décollage + temps du log de nav)">⏱ Maintenant</button>
       <button class="small if-gps" title="Position réelle par le GPS de l'iPad">📡 GPS</button></div>
     <div class="if-bar"><input class="if-slider" type="range" min="0" step="1" value="0"><span class="if-now"></span></div>
-    <div class="if-map"></div>
-    ${CHARTS.map(([k]) => `<div class="if-chart if-sigwx" data-kind="${k}"></div>`).join('')}
+    <div class="if-map"></div></div>
+    ${CHARTS.map(([k]) => `<div class="if-view" data-v="${k}" hidden><div class="if-chart if-sigwx" data-kind="${k}"></div></div>`).join('')}
 `;
   document.getElementById('ifPanels').appendChild(el);
+  el.hidden = i !== legSel(n);
   const { map, layers } = initMap(el.querySelector('.if-map'));
+  // Une seule carte à la fois : boutons Carte / SIGWX / EUROC / Coupe verticale (plus besoin de descendre la page).
+  el.querySelector('.if-views').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-view]'); if (!b) return;
+    const v = b.dataset.view; localStorage.setItem('ifView', v);
+    panels.forEach((Q) => showView(Q, v));
+  });
   const P = { el, map, layers, leg, times: routeTimes(leg), takeoff: leg.etot ?? leg.std, offset: 0 };
   // Une case « Décollage » et une réglette sur chaque carte, toutes synchronisées.
   el.addEventListener('change', (e) => {
@@ -394,8 +401,33 @@ function buildPanel(leg, i, n) {
   });
   map.on('zoomend', () => { drawStatic(P); drawDynamic(P); });
   drawStatic(P); drawDynamic(P); drawCharts(P); drawSun(P);
+  showView(P, localStorage.getItem('ifView') || 'map');
   setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(leg.navPts.map((p) => [p.lat, p.lon])).pad(0.25)); }, 50);
   return P;
+}
+
+function showView(P, v) {
+  if (!P.el.querySelector(`[data-v="${v}"]`)) v = 'map';
+  P.el.querySelectorAll('.if-views [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  P.el.querySelectorAll('.if-view').forEach((x) => { x.hidden = x.dataset.v !== v; });
+  if (v === 'map') setTimeout(() => P.map.invalidateSize(), 30);
+  else drawChart(P, v);
+}
+// Aller / retour : un seul tronçon affiché, choisi par les boutons du haut.
+const legSel = (n) => Math.min(n - 1, Math.max(0, +(sessionStorage.getItem('ifLeg') || 0)));
+function legTabs(L0) {
+  const box = document.getElementById('ifLegs');
+  if (!box) return;
+  box.hidden = L0.length < 2;
+  const sel = legSel(L0.length);
+  box.innerHTML = L0.map((l, i) => `<button data-leg="${i}" class="${i === sel ? 'active' : ''}">${i === 0 ? 'Aller' : i === L0.length - 1 ? 'Retour' : 'Leg ' + (i + 1)} <b>${esc(l.dep)} → ${esc(l.dest)}</b></button>`).join('');
+  box.onclick = (e) => {
+    const b = e.target.closest('[data-leg]'); if (!b) return;
+    sessionStorage.setItem('ifLeg', b.dataset.leg);
+    box.querySelectorAll('[data-leg]').forEach((x) => x.classList.toggle('active', x === b));
+    panels.forEach((P, i) => { P.el.hidden = i !== +b.dataset.leg; if (!P.el.hidden) showView(P, localStorage.getItem('ifView') || 'map'); });
+    scrollTo(0, 0);
+  };
 }
 
 function followLive(P) {
@@ -756,6 +788,7 @@ export async function openInflight(getBriefing, getAdDocs, save) {
     for (const P of panels) P.map.remove();
     document.getElementById('ifPanels').innerHTML = '';
     const L0 = legs();
+    legTabs(L0);
     panels = L0.map((l, i) => buildPanel(l, i, L0.length));
     shown = key;
   } else panels.forEach((P) => setTimeout(() => P.map.invalidateSize(), 50));
