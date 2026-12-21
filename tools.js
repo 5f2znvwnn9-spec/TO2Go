@@ -45,12 +45,12 @@ function roseSvg() {
     </g>
     <g class="wc-box">
       <path d="M${C - 50} ${C - 110} V${C + 92} H${C + 50} V${C - 110}" class="wc-lim"/>
-      <text x="${C - 60}" y="${C + 6}" text-anchor="end" class="wc-limt" data-wc="xw">0</text>
-      <text x="${C + 60}" y="${C + 6}" text-anchor="start" class="wc-limt" data-wc="xw">0</text>
-      <text x="${C}" y="${C + 116}" text-anchor="middle" class="wc-limt" data-wc="tw">0</text>
+      <text x="${C - 60}" y="${C + 6}" text-anchor="end" class="wc-limt" data-wc="xw" data-edit="xw">0</text>
+      <text x="${C + 60}" y="${C + 6}" text-anchor="start" class="wc-limt" data-wc="xw" data-edit="xw">0</text>
+      <text x="${C}" y="${C + 116}" text-anchor="middle" class="wc-limt" data-wc="tw" data-edit="tw">0</text>
       <rect x="${C - 24}" y="${C - 64}" width="48" height="122" rx="2" class="wc-rwy"/>
       <path d="M${C - 15} ${C - 50} v18 M${C + 15} ${C - 50} v18 M${C} ${C - 60} v40" class="wc-rwym"/>
-      <text x="${C}" y="${C + 12}" text-anchor="middle" class="wc-rwyn">26</text>
+      <text x="${C}" y="${C - 4}" text-anchor="middle" class="wc-qfut">QFU</text><text x="${C}" y="${C + 16}" text-anchor="middle" class="wc-rwyn">26</text>
       <path d="M${C - 18} ${C + 24} v24 M${C - 12} ${C + 24} v24 M${C - 6} ${C + 24} v24 M${C} ${C + 24} v24 M${C + 6} ${C + 24} v24 M${C + 12} ${C + 24} v24 M${C + 18} ${C + 24} v24" class="wc-rwym thin"/>
     </g>
   </svg>`;
@@ -61,16 +61,13 @@ function shell() {
   <div class="wc">
     <div class="wc-top">
       <ol class="wc-list"></ol>
-      <div class="wc-read"><div class="wc-wind"></div><div class="wc-comp"></div></div>
+      <div class="wc-read"><div class="wc-wind"><input type="number" inputmode="numeric" class="wc-in wc-bigin" data-k="dir" min="0" max="360" step="10" aria-label="Direction du vent">/<input type="number" inputmode="numeric" class="wc-in wc-bigin" data-k="spd" min="0" max="99" aria-label="Force du vent"></div><div class="wc-comp"></div></div>
     </div>
     <div class="wc-dial">${roseSvg()}</div>
-    <div class="wc-rwyline"><span>Rwy : <b class="wc-rwyv"></b>°</span>
-      <span class="wc-wl">Vent <input type="number" inputmode="numeric" class="wc-in" data-k="dir" min="0" max="360" step="10">/<input type="number" inputmode="numeric" class="wc-in" data-k="spd" min="0" max="50"></span>
-      <button class="wc-set" title="Limites" aria-label="Limites">⚙</button></div>
-    <div class="wc-limits" hidden>
-      <label>Travers max <input type="number" inputmode="numeric" class="wc-in" data-k="xw" min="0" max="60"> kt</label>
-      <label>Arrière max <input type="number" inputmode="numeric" class="wc-in" data-k="tw" min="0" max="30"> kt</label>
-      <p class="muted">Tourne la couronne pour le QFU exact ; tourne la flèche pour la direction du vent et tire-la vers le centre pour sa force (centre = 50 kt). Rappel A320 : 38 kt de travers démontrés (gusts inclus), 10 kt arrière en standard ; à adapter aux limitations Manex et à l'état de piste.</p>
+    <div class="wc-rwyline"><span>QFU <b class="wc-rwyv"></b>°</span></div>
+    <div class="wc-limits">
+      <label>Crosswind max <input type="number" inputmode="numeric" class="wc-in" data-k="xw" min="0" max="60"> kt</label>
+      <label>Tailwind max <input type="number" inputmode="numeric" class="wc-in" data-k="tw" min="0" max="30"> kt</label>
     </div>
   </div>`;
   const root = $('#tools');
@@ -79,11 +76,13 @@ function shell() {
     if (!k || e.target.value === '') return;
     let v = +e.target.value;
     if (k === 'dir' || k === 'rwy') v = norm360(v);
+    if (k === 'spd') v = Math.min(99, v);
     st[k] = Math.max(0, v);
     save(); draw(e.target);
   });
-  $('.wc-set', root).onclick = () => { const l = $('.wc-limits', root); l.hidden = !l.hidden; };
   root.addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-edit]');
+    if (ed) { const i = $(`.wc-limits [data-k="${ed.dataset.edit}"]`, root); i.focus(); i.select?.(); return; }
     const li = e.target.closest('[data-wdir]');
     if (li) { st.dir = +li.dataset.wdir; st.spd = Math.min(st.spd, +li.dataset.wmax); save(); draw(); }
   });
@@ -96,26 +95,28 @@ function shell() {
     const x = (ev.clientX - (b.left + b.width / 2)) * k, y = (ev.clientY - (b.top + b.height / 2)) * k;
     return { r: Math.hypot(x, y), a: (Math.atan2(x, -y) * 180) / Math.PI };
   };
-  const tip = () => { const rt = tipR(); const a = rad(st.dir - st.rwy); return [rt * Math.sin(a), -rt * Math.cos(a)]; };
+  // Position du doigt dans le repère de la flèche : « along » = rayon le long de l'axe, « perp » = écart latéral.
+  const inArrow = (g) => {
+    const d = rad(g.a - (st.dir - st.rwy));
+    return { along: g.r * Math.cos(d), perp: Math.abs(g.r * Math.sin(d)) };
+  };
   svg.addEventListener('pointerdown', (ev) => {
-    const g = geo(ev), [tx, ty] = tip();
-    const b = svg.getBoundingClientRect(), k = 420 / b.width;
-    const px = (ev.clientX - (b.left + b.width / 2)) * k, py = (ev.clientY - (b.top + b.height / 2)) * k;
-    const nearTip = Math.hypot(px - tx, py - ty) < 55;
-    if (!nearTip && g.r > R - 28 && g.r < R + 60) drag = { ring: true, a0: g.a, rwy0: st.rwy };
-    else if (nearTip || g.r < R - 28) drag = { ring: false };
-    else return;
+    const g = geo(ev), q = inArrow(g), t = tipR();
+    const onArrow = q.perp < 30 && q.along > t - 14 && q.along < R + 60;
+    if (onArrow) drag = { head: q.along < t + 42, x0: ev.clientX, y0: ev.clientY, live: false };
+    else if (g.r > R - 26 && g.r < R + 60) drag = { ring: true, a0: g.a, rwy0: st.rwy };
+    else return; // ailleurs dans le cercle : rien ne bouge
     svg.setPointerCapture(ev.pointerId); ev.preventDefault();
-    if (!drag.ring) move(ev);
   });
   const move = (ev) => {
     if (!drag) return;
     const g = geo(ev);
-    if (drag.ring) { st.rwy = norm360(drag.rwy0 - (g.a - drag.a0)); }
-    else {
-      st.dir = norm360(Math.round((g.a + st.rwy) / 10) * 10);
-      st.spd = Math.max(0, Math.min(MAXK, Math.round(((R - g.r) / R) * MAXK)));
-    }
+    if (drag.ring) { st.rwy = norm360(drag.rwy0 - (g.a - drag.a0)); save(); draw(); return; }
+    // Petite zone morte : un simple toucher ne déplace pas la flèche.
+    if (!drag.live && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 8) return;
+    drag.live = true;
+    st.dir = norm360(Math.round((g.a + st.rwy) / 10) * 10);
+    if (drag.head) st.spd = Math.max(0, Math.min(MAXK, Math.round(((R - g.r) / R) * MAXK)));
     save(); draw();
   };
   svg.addEventListener('pointermove', move);
@@ -141,7 +142,6 @@ function draw(except) {
   const { head, cross } = components(st.rwy, st.dir, st.spd);
   const over = Math.abs(cross) > st.xw + 1e-9 || -head > st.tw + 1e-9;
   const calm = st.spd === 0;
-  $('.wc-wind', root).textContent = calm ? 'Calme' : `${pad3(st.dir)}/${String(st.spd).padStart(2, '0')}`;
   const xc = Math.round(Math.abs(cross)), hc = Math.round(Math.abs(head));
   $('.wc-comp', root).innerHTML = calm ? '<span>X : 00</span><span>H : 00</span>'
     : `<span class="${Math.abs(cross) > st.xw ? 'bad' : ''}">${cross < -0.5 ? 'L' : cross > 0.5 ? 'R' : 'X'} : ${String(xc).padStart(2, '0')}</span>`
