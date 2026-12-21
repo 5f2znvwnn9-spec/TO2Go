@@ -123,7 +123,7 @@ function shell() {
   svg.addEventListener('pointerup', () => { drag = null; });
   svg.addEventListener('pointercancel', () => { drag = null; });
 }
-const MAXK = 50;
+const MAXK = 65;
 const tipR = () => R - (Math.min(st.spd, MAXK) / MAXK) * R;
 
 function draw(except) {
