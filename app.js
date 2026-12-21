@@ -1,18 +1,20 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.11.24';
-import * as thumbs from './thumbs.js?v=0.11.24';
-import * as db from './db.js?v=0.11.24';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.11.24';
-import { isAvioBook } from './aviobook.js?v=0.11.24';
-import { buildPreparation } from './prep.js?v=0.11.24';
-import { renderPrep } from './render.js?v=0.11.24';
-import { openInflight } from './inflight.js?v=0.11.24';
-import * as drive from './drive.js?v=0.11.24';
-import * as sync from './sync.js?v=0.11.24';
-import { openViewer } from './viewer.js?v=0.11.24';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.0';
+import * as thumbs from './thumbs.js?v=0.12.0';
+import * as db from './db.js?v=0.12.0';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.12.0';
+import { isAvioBook } from './aviobook.js?v=0.12.0';
+import { buildPreparation } from './prep.js?v=0.12.0';
+import { renderPrep } from './render.js?v=0.12.0';
+import { openInflight } from './inflight.js?v=0.12.0';
+import * as drive from './drive.js?v=0.12.0';
+import * as sync from './sync.js?v=0.12.0';
+import { openViewer } from './viewer.js?v=0.12.0';
+import * as opslib from './opslib.js?v=0.12.0';
+import { openTools } from './tools.js?v=0.12.0';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.11.24';
+export const APP_VERSION = '0.12.0';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -67,11 +69,14 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   if (b.dataset.tab === 'settings') showStorage();
   document.body.classList.toggle('mrcOn', b.dataset.tab === 'mrc');
   document.body.classList.toggle('ifOn', b.dataset.tab === 'inflight');
-  document.querySelector('main').style.maxWidth = ['inflight', 'mrc', 'briefing', 'library', 'fiches'].includes(b.dataset.tab) ? 'none' : '';
+  document.querySelector('main').style.maxWidth = ['inflight', 'mrc', 'briefing', 'library', 'fiches', 'opslib'].includes(b.dataset.tab) ? 'none' : '';
   const f = $('#mrcFrame');
   if (b.dataset.tab === 'mrc' && !f.src) f.src = 'mrc/index.html?v=' + APP_VERSION;
   if (b.dataset.tab === 'mrc') fitMrc();
-  if (b.dataset.tab === 'inflight') openInflight(() => db.kvGet('lastBriefing'), adDocs, (b) => db.kvSet('lastBriefing', b)).catch((err) => showError(err, 'In-Flight'));
+  if (b.dataset.tab === 'opslib') opslib.refresh().catch((err) => showError(err, 'OpsLib'));
+  if (b.dataset.tab === 'tools') openTools();
+  updScroll();
+  if (b.dataset.tab === 'inflight') openInflight(() => db.kvGet('lastBriefing'), adDocs, (b) => db.kvSet('lastBriefing', b)).catch((err) => showError(err, 'En route'));
 }));
 
 // --- Lecture PDF ----------------------------------------------------------
@@ -155,7 +160,20 @@ async function extractSigwx(file, pages) {
   return out;
 }
 
-// --- Dispatch : dossiers chargés, puis bouton « Analyser » ------------------
+// Sections du briefing repliables (petite flèche) ; l'état est gardé sur l'appareil.
+const secKey = (el) => 'fold:' + el.querySelector('span')?.textContent.replace(/^\d+\s*·\s*/, '').split(' · ')[0].trim();
+const secBody = (el) => { const out = []; for (let n = el.nextElementSibling; n && !n.classList.contains('sec'); n = n.nextElementSibling) out.push(n); return out; };
+function setFold(el, closed) { el.classList.toggle('closed', closed); secBody(el).forEach((n) => { n.hidden = closed; }); }
+function foldSections() { document.querySelectorAll('#briefingOut .sec').forEach((el) => setFold(el, localStorage.getItem(secKey(el)) === '1')); }
+$('#briefingOut').addEventListener('click', (e) => {
+  const el = e.target.closest('.sec');
+  if (!el || e.target.closest('a,button,input')) return;
+  const closed = !el.classList.contains('closed');
+  setFold(el, closed);
+  localStorage.setItem(secKey(el), closed ? '1' : '0');
+});
+
+// --- Briefing : dossiers chargés, puis bouton « Analyser » ------------------
 let loaded = [];
 const legLabel = (d) => {
   const m = /\b(TO\d{3,4}[A-Z]?)\s+>>\s+([A-Z]{4})\s+>>\s+([A-Z]{4})/.exec(d.pages.slice(0, 3).join('\n'));
@@ -163,6 +181,8 @@ const legLabel = (d) => {
 };
 function renderLoaded() {
   const box = $('#loadedOut');
+  $('#dossierCount').textContent = loaded.length ? `· ${loaded.map(legLabel).map((x) => x.split(' · ')[1] || x).join(' / ')}` : '';
+  if (!loaded.length) $('#dossierBox').open = true;
   box.innerHTML = `<div class="actions">
       <button id="analyseBtn" class="pastille go" ${loaded.length ? '' : 'disabled'}><span class="dot"></span>Analyser${loaded.length > 1 ? ` les ${loaded.length} vols` : ''}</button>
       <button id="eraseBtn" class="pastille erase"><span class="dot"></span>Effacer</button>
@@ -211,6 +231,7 @@ async function analyse() {
     if (!b) throw new Error('Aucun vol reconnu dans ce dossier.');
     b.sigwx = Object.fromEntries(loaded.map((d) => [/\b(TO\d{3,4}[A-Z]?)\s+>>/.exec(d.pages.slice(0, 3).join('\n'))?.[1], d.sigwx || []]).filter(([k, v]) => k && v.length));
     renderBriefing(b);
+    $('#dossierBox').open = false;
     await db.kvSet('lastBriefing', b);
     out.scrollIntoView({ behavior: 'smooth' });
   } catch (err) {
@@ -234,6 +255,7 @@ function renderBriefing(b) {
     if (b.lastEta) b.homeEta = b.lastEta + (30 + o.commuteMin) * 60e3;
     b.commute = o.commuteMin; b.commuteLabel = o.commuteLabel;
     $('#briefingOut').innerHTML = `<div class="ppv">${renderPrep(b, adName)}</div>`;
+    foldSections();
     fillAoi().catch((err) => showError(err, 'AOI'));
     return;
   }
@@ -516,6 +538,43 @@ $('#libSearch').addEventListener('input', (e) => {
 });
 refreshLibrary();
 
+// --- OpsLib : manuels (espace Docunet de la Bibliothèque, hors cartes « OACI TYPE » et fiches AOI) ---------
+opslib.init({
+  docs: async () => (await db.listDocs('library')).filter((d) => srcOf(d) === 'docunet' && !['AOI', 'NADP', ...LIDO_TYPES].includes(docKey(d.name)?.type) && d.folder !== 'AOI'),
+  open: (id, page) => openDoc(id, page).catch((err) => showError(err, 'OpsLib')),
+});
+
+// --- Ascenseur à droite (onglet En route) : fait défiler la page sans toucher aux cartes. ---------------
+const pscroll = $('#pageScroll'), pthumb = pscroll.querySelector('.pthumb');
+function updScroll() {
+  const on = document.body.classList.contains('ifOn');
+  const max = document.documentElement.scrollHeight - innerHeight;
+  pscroll.hidden = !on || max < 40;
+  if (pscroll.hidden) return;
+  const tr = pscroll.clientHeight, th = Math.max(48, tr * innerHeight / document.documentElement.scrollHeight);
+  pthumb.style.height = th + 'px';
+  pthumb.style.transform = `translateY(${(tr - th) * (scrollY / max)}px)`;
+}
+addEventListener('scroll', updScroll, { passive: true });
+addEventListener('resize', updScroll);
+setInterval(updScroll, 1500);
+{
+  let drag = null;
+  const go = (y) => {
+    const r = pscroll.getBoundingClientRect(), th = pthumb.offsetHeight;
+    const f = Math.max(0, Math.min(1, (y - r.top - (drag ?? th / 2)) / (r.height - th)));
+    scrollTo(0, f * (document.documentElement.scrollHeight - innerHeight));
+  };
+  pscroll.addEventListener('pointerdown', (e) => {
+    const tr = pthumb.getBoundingClientRect();
+    drag = e.clientY >= tr.top && e.clientY <= tr.bottom ? e.clientY - tr.top : null;
+    pscroll.setPointerCapture(e.pointerId); go(e.clientY); drag ??= pthumb.offsetHeight / 2; e.preventDefault();
+  });
+  pscroll.addEventListener('pointermove', (e) => { if (drag != null) go(e.clientY); });
+  const end = () => { drag = null; };
+  pscroll.addEventListener('pointerup', end); pscroll.addEventListener('pointercancel', end);
+}
+
 // --- Réglages -------------------------------------------------------------
 async function showStorage() {
   if (!navigator.storage?.estimate) { $('#storageInfo').textContent = 'Information indisponible sur cet appareil.'; return; }
@@ -668,7 +727,7 @@ async function runSync({ interactive = false, only } = {}) {
     });
     syncState(lastSyncText());
     if (rep.mrc || rep.removed) { const f = $('#mrcFrame'); if (f?.src) f.src = 'mrc/index.html?v=' + APP_VERSION + '&r=' + Date.now(); }
-    refreshLibrary(); refreshFiches();
+    refreshLibrary(); refreshFiches(); if ($('#opslib').classList.contains('active')) opslib.refresh();
   } catch (err) { syncState('Synchro : ' + err.message); }
   finally { document.querySelectorAll('.sync-now').forEach((b) => { b.disabled = false; }); }
 }

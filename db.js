@@ -94,3 +94,15 @@ export async function kvSet(k, v) { const db = await open(); const tx = db.trans
 // Met à jour les métadonnées d'un document (nom, espace) sans toucher au PDF ni à l'index.
 export async function updateMeta(meta) { const db = await open(); const tx = db.transaction('docs', 'readwrite'); tx.objectStore('docs').put(meta); await done(tx); }
 export async function kvDel(k) { const db = await open(); const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); await done(tx); }
+
+// Texte d'une page (OpsLib : date d'application lue sur les premières pages).
+export async function pageText(docId, n) { const db = await open(); return (await result(db.transaction('pages').objectStore('pages').get([docId, n])))?.text || ''; }
+// Parcourt toutes les pages indexées (recherche OpsLib à plusieurs modes).
+export async function scanPages(fn) {
+  const db = await open();
+  await new Promise((resolve, reject) => {
+    const req = db.transaction('pages').objectStore('pages').openCursor();
+    req.onsuccess = (e) => { const c = e.target.result; if (!c) return resolve(); if (fn(c.value) === false) return resolve(); c.continue(); };
+    req.onerror = () => reject(req.error);
+  });
+}

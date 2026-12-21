@@ -12,51 +12,62 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=0.11.24">
+  <link rel="stylesheet" href="styles.css?v=0.12.0">
 </head>
 <body>
   <nav>
-    <div class="brand" title="TO2Go v0.11.24"><b>TO2Go</b><span id="net" class="pill">…</span></div>
-    <button data-tab="briefing" class="active">Dispatch</button>
-    <button data-tab="inflight">In-Flight</button>
-    <button data-tab="mrc">MRC</button>
+    <div class="brand" title="TO2Go v0.12.0"><b>TO2Go</b><span id="net" class="pill">…</span></div>
+    <div class="tabs">
+    <button data-tab="briefing" class="active">Briefing</button>
+    <button data-tab="inflight">En route</button>
+    <button data-tab="mrc">MSA</button>
+    <button data-tab="opslib">OpsLib</button>
     <button data-tab="library">Bibliothèque</button>
-    <button data-tab="fiches">Fiche info</button>
-    <button data-tab="settings">Réglages</button>
+    <button data-tab="fiches">Checklist</button>
+    <button data-tab="tools">Tools</button>
+    </div>
+    <button data-tab="settings" class="gear" title="Réglages" aria-label="Réglages"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M10.3 2.5h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9-2.6-.5v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4 2.2 1.5 1.9-.8z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
   </nav>
 
   <main>
     <div id="errors" class="card err" hidden></div>
     <section id="briefing" class="tab active">
-      <label class="drop">
-        <input type="file" id="dossierInput" accept="application/pdf" multiple hidden>
-        <strong>Charger les dossiers de vol (PDF)</strong>
-        <small>Aller puis retour : un ou plusieurs dossiers AvioBook, ensemble ou l'un après l'autre.</small>
-        <small>Le fichier est lu sur l'appareil. Rien n'est envoyé sur Internet.</small>
-      </label>
-      <div id="loadedOut"></div>
+      <details id="dossierBox" class="fold">
+        <summary>Dossiers de vol <span id="dossierCount" class="muted"></span></summary>
+        <label class="drop">
+          <input type="file" id="dossierInput" accept="application/pdf" multiple hidden>
+          <strong>Charger les dossiers AvioBook (PDF)</strong>
+          <small>Aller puis retour, ensemble ou l'un après l'autre. Lu sur l'appareil.</small>
+        </label>
+        <div id="loadedOut"></div>
+      </details>
       <div id="briefingOut"></div>
     </section>
 
     <section id="inflight" class="tab">
-      <p id="ifEmpty" class="card muted">Charge un dossier de vol dans Dispatch et lance l'analyse : le tracé apparaîtra ici.</p>
+      <p id="ifEmpty" class="card muted">Charge un dossier de vol dans Briefing et lance l'analyse : le tracé apparaîtra ici.</p>
       <div id="ifMain" hidden>
         <div class="if-bar">
           <button id="ifOffline" class="small">Carte hors ligne (14 Mo)</button>
           <button id="ifWx" class="small">Météo en ligne (terrains à moins de 100 NM)</button>
           <span id="ifWxState" class="muted"></span>
         </div>
+        <div id="ifLegs" class="if-legs" hidden></div>
         <div id="ifPanels"></div>
       </div>
     </section>
 
     <section id="mrc" class="tab"><iframe id="mrcFrame" title="MRC" allow="geolocation; screen-wake-lock; fullscreen"></iframe></section>
 
+    <section id="opslib" class="tab"></section>
+
+    <section id="tools" class="tab"></section>
+
     <section id="library" class="tab">
       <div class="syncbar"><button class="small ghost sync-now" data-only="library">⟳ Synchroniser la Bibliothèque</button> <span class="sync-state muted"></span></div>
       <div id="libSources" class="seg"><button data-src="docunet">Docunet</button><button data-src="lido">Lido</button><button data-src="drive">Drive ☁</button></div>
       <div id="libFolders" class="chips"></div>
-      <p class="muted small">Nomme chaque carte « OACI TYPE », par ex. <b>LFPO MRC</b>, <b>LFPO AOI</b>, <b>LMML AFC</b> : l'appli la classe toute seule et la propose dans Dispatch et In-Flight.</p>
+      <p class="muted small">Nomme chaque carte « OACI TYPE », par ex. <b>LFPO MRC</b>, <b>LFPO AOI</b>, <b>LMML AFC</b> : l'appli la classe toute seule et la propose dans Briefing et En route.</p>
       <label class="drop">
         <input type="file" id="libInput" accept="application/pdf" multiple hidden>
         <strong>Ajouter des PDF dans <span id="libTarget">Autres</span></strong>
@@ -69,7 +80,7 @@
     </section>
 
     <section id="fiches" class="tab">
-      <div class="syncbar"><button class="small ghost sync-now" data-only="fiche">⟳ Synchroniser les Fiches info</button> <span class="sync-state muted"></span></div>
+      <div class="syncbar"><button class="small ghost sync-now" data-only="fiche">⟳ Synchroniser les Checklists</button> <span class="sync-state muted"></span></div>
       <div id="ficheThemes" class="chips"></div>
       <div class="fiche-add">
         <label>Thème <input id="ficheTheme" list="ficheThemeList" placeholder="ex. Météo, Performances, Cours CRM" style="width:220px"></label>
@@ -101,15 +112,15 @@
       <div><button id="gConnect">Connecter Google Drive</button> <button id="gDisconnect" class="ghost">Déconnecter</button> <span id="gState" class="muted"></span></div>
       <h2>Synchronisation hors ligne</h2>
       <p class="muted">Avec du réseau et Google Drive connecté, TO2Go copie ces dossiers sur l'appareil et les tient à jour : seuls les fichiers nouveaux ou modifiés sont téléchargés, ceux supprimés du Drive sont retirés. Hors ligne, tout reste consultable. Plusieurs dossiers : séparés par des virgules.</p>
-      <label>Onglet MRC (cartes MRC / STAR + calage .json) <input id="syMrc" type="text" style="width:100%;max-width:420px"></label>
+      <label>Onglet MSA (cartes MRC / STAR + calage .json) <input id="syMrc" type="text" style="width:100%;max-width:420px"></label>
       <label>Bibliothèque · Docunet <input id="syDocunet" type="text" style="width:100%;max-width:420px"></label>
       <label>Bibliothèque · Lido (cartes, fiches AOI) <input id="syLido" type="text" style="width:100%;max-width:420px"></label>
-      <label>Fiche info <input id="syFiche" type="text" style="width:100%;max-width:420px"></label>
+      <label>Checklist <input id="syFiche" type="text" style="width:100%;max-width:420px"></label>
       <label class="chk"><input id="syAuto" type="checkbox"> Synchroniser automatiquement à l'ouverture et toutes les 30 min (si connecté)</label>
-      <div class="sybtns"><button class="sync-now" data-only="mrc">⟳ MRC</button> <button class="sync-now" data-only="library">⟳ Bibliothèque</button> <button class="sync-now" data-only="fiche">⟳ Fiches info</button> <button id="syBtn" class="sync-now ghost">Tout synchroniser</button></div>
+      <div class="sybtns"><button class="sync-now" data-only="mrc">⟳ MSA</button> <button class="sync-now" data-only="library">⟳ Bibliothèque</button> <button class="sync-now" data-only="fiche">⟳ Checklists</button> <button id="syBtn" class="sync-now ghost">Tout synchroniser</button></div>
       <div><span class="sync-state muted"></span></div>
       <h2>Logons CPDLC par FIR</h2>
-      <p class="muted">D'après le manuel de route : une ligne par FIR, « FIR LOGON » (ex. « LIMM LIMM »). Affiché dans les bulles d'entrée de FIR de l'In-Flight.</p>
+      <p class="muted">D'après le manuel de route : une ligne par FIR, « FIR LOGON » (ex. « LIMM LIMM »). Affiché dans les bulles d'entrée de FIR de l'onglet En route.</p>
       <textarea id="cpdlcLogons" rows="6" style="width:100%;max-width:360px;font:14px ui-monospace,Menlo,monospace" placeholder="LFFF ....&#10;LSAG ....&#10;LIMM ....&#10;LIRR ....&#10;LMMM ...."></textarea>
       <div><button id="cpdlcSave">Enregistrer</button> <span id="cpdlcState" class="muted"></span></div>
       <h2>Mise à jour</h2>
@@ -120,6 +131,7 @@
     </section>
   </main>
 
-  <script type="module" src="app.js?v=0.11.24"></script>
+  <div id="pageScroll" class="pscroll" hidden><div class="pthumb"></div></div>
+  <script type="module" src="app.js?v=0.12.0"></script>
 </body>
 </html>
