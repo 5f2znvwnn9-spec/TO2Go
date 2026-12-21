@@ -1,6 +1,6 @@
 // Visionneuse intégrée (PDF, images, texte) : l'appli installée sur iPad ne peut pas ouvrir un fichier
 // de l'appareil dans un nouvel onglet (window.open est bloqué), on l'affiche donc dans l'appli, hors ligne.
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.2';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.3';
 
 let cur = null;
 const $ = (s, r = document) => r.querySelector(s);
