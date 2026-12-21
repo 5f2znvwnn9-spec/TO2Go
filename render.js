@@ -1,8 +1,8 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.12.2';
-import { atisRwy, withAtis } from './rwy.js?v=0.12.2';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.12.3';
+import { atisRwy, withAtis } from './rwy.js?v=0.12.3';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';

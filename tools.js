@@ -60,7 +60,7 @@ function shell() {
   $('#tools').innerHTML = `<div class="tools-head"><h2>Vent effectif</h2><span class="muted">Calculateur de vent de travers</span></div>
   <div class="wc">
     <div class="wc-top">
-      <ol class="wc-list"></ol>
+      <div><div class="wc-lh"></div><ol class="wc-list"></ol></div>
       <div class="wc-read"><div class="wc-wind"><input type="number" inputmode="numeric" class="wc-in wc-bigin" data-k="dir" min="0" max="360" step="10" aria-label="Direction du vent">/<input type="number" inputmode="numeric" class="wc-in wc-bigin" data-k="spd" min="0" max="99" aria-label="Force du vent"></div><div class="wc-comp"></div></div>
     </div>
     <div class="wc-dial">${roseSvg()}</div>
@@ -123,7 +123,7 @@ function shell() {
   svg.addEventListener('pointerup', () => { drag = null; });
   svg.addEventListener('pointercancel', () => { drag = null; });
 }
-const MAXK = 50;
+const MAXK = 65;
 const tipR = () => R - (Math.min(st.spd, MAXK) / MAXK) * R;
 
 function draw(except) {
@@ -168,8 +168,9 @@ function draw(except) {
   const base = Math.round(st.dir / 10) * 10;
   $('.wc-list', root).innerHTML = [30, 20, 10, 0, -10, -20, -30].map((o) => {
     const dir = norm360(base + o), m = maxWind(st.rwy, dir, st.xw, st.tw);
-    return `<li data-wdir="${dir || 360}" data-wmax="${Math.min(m, 99)}" class="${o === 0 ? 'cur' : ''}">${pad3(dir)}/${m > 50 ? '50+' : String(m).padStart(2, '0')}</li>`;
+    return `<li data-wdir="${dir || 360}" data-wmax="${Math.min(m, 99)}" class="${o === 0 ? (st.spd > m ? 'cur bad' : 'cur') : ''}">${pad3(dir)}/${m > 99 ? '99+' : String(m).padStart(2, '0')}</li>`;
   }).join('');
+  $('.wc-lh', root).textContent = `Vent max autorisé (${st.xw}/${st.tw} kt)`;
 }
 
 let ready = false;
