@@ -1,20 +1,20 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.0';
-import * as thumbs from './thumbs.js?v=0.12.0';
-import * as db from './db.js?v=0.12.0';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.12.0';
-import { isAvioBook } from './aviobook.js?v=0.12.0';
-import { buildPreparation } from './prep.js?v=0.12.0';
-import { renderPrep } from './render.js?v=0.12.0';
-import { openInflight } from './inflight.js?v=0.12.0';
-import * as drive from './drive.js?v=0.12.0';
-import * as sync from './sync.js?v=0.12.0';
-import { openViewer } from './viewer.js?v=0.12.0';
-import * as opslib from './opslib.js?v=0.12.0';
-import { openTools } from './tools.js?v=0.12.0';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.1';
+import * as thumbs from './thumbs.js?v=0.12.1';
+import * as db from './db.js?v=0.12.1';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.12.1';
+import { isAvioBook } from './aviobook.js?v=0.12.1';
+import { buildPreparation } from './prep.js?v=0.12.1';
+import { renderPrep } from './render.js?v=0.12.1';
+import { openInflight } from './inflight.js?v=0.12.1';
+import * as drive from './drive.js?v=0.12.1';
+import * as sync from './sync.js?v=0.12.1';
+import { openViewer } from './viewer.js?v=0.12.1';
+import * as opslib from './opslib.js?v=0.12.1';
+import { openTools } from './tools.js?v=0.12.1';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.12.0';
+export const APP_VERSION = '0.12.1';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -161,10 +161,10 @@ async function extractSigwx(file, pages) {
 }
 
 // Sections du briefing repliables (petite flèche) ; l'état est gardé sur l'appareil.
-const secKey = (el) => 'fold:' + el.querySelector('span')?.textContent.replace(/^\d+\s*·\s*/, '').split(' · ')[0].trim();
+const secKey = (el) => 'fold2:' + el.querySelector('span')?.textContent.trim();
 const secBody = (el) => { const out = []; for (let n = el.nextElementSibling; n && !n.classList.contains('sec'); n = n.nextElementSibling) out.push(n); return out; };
 function setFold(el, closed) { el.classList.toggle('closed', closed); secBody(el).forEach((n) => { n.hidden = closed; }); }
-function foldSections() { document.querySelectorAll('#briefingOut .sec').forEach((el) => setFold(el, localStorage.getItem(secKey(el)) === '1')); }
+function foldSections() { document.querySelectorAll('#briefingOut .sec').forEach((el) => { const v = localStorage.getItem(secKey(el)); setFold(el, v == null ? el.dataset.fold === '1' : v === '1'); }); }
 $('#briefingOut').addEventListener('click', (e) => {
   const el = e.target.closest('.sec');
   if (!el || e.target.closest('a,button,input')) return;
@@ -251,9 +251,9 @@ function renderBriefing(b) {
     // Trajet maison : réglage modifiable après coup.
     const o = commuteOpts();
     if (b.showUp) b.leaveHome = b.showUp - o.commuteMin * 60e3;
-    if (b.lastSta) b.home = b.lastSta + (30 + o.commuteMin) * 60e3;
-    if (b.lastEta) b.homeEta = b.lastEta + (30 + o.commuteMin) * 60e3;
-    b.commute = o.commuteMin; b.commuteLabel = o.commuteLabel;
+    if (b.lastSta) b.home = b.lastSta + (30 + o.backMin) * 60e3;
+    if (b.lastEta) b.homeEta = b.lastEta + (30 + o.backMin) * 60e3;
+    b.commute = o.commuteMin; b.commuteLabel = o.commuteLabel; b.backLabel = o.backLabel;
     $('#briefingOut').innerHTML = `<div class="ppv">${renderPrep(b, adName)}</div>`;
     foldSections();
     fillAoi().catch((err) => showError(err, 'AOI'));
@@ -329,17 +329,19 @@ function renderBriefing(b) {
 
 // Trajet maison → base (Réglages).
 function commuteOpts() {
-  return { commuteMin: +(localStorage.getItem('commuteMin') || 40), commuteLabel: localStorage.getItem('commuteLabel') || 'trajet' };
+  return { commuteMin: +(localStorage.getItem('commuteMin') || 40), commuteLabel: localStorage.getItem('commuteLabel') || 'métro', backMin: +(localStorage.getItem('backMin') || localStorage.getItem('commuteMin') || 40), backLabel: localStorage.getItem('backLabel') || 'taxi' };
 }
 {
-  const m = $('#commuteMin'), l = $('#commuteLabel');
+  const m = $('#commuteMin'), l = $('#commuteLabel'), bm = $('#backMin'), bl = $('#backLabel');
   if (m && l) {
-    m.value = commuteOpts().commuteMin; l.value = commuteOpts().commuteLabel;
+    const o = commuteOpts();
+    m.value = o.commuteMin; l.value = o.commuteLabel; bm.value = o.backMin; bl.value = o.backLabel;
     const save = async () => {
-      localStorage.setItem('commuteMin', String(Math.max(0, +m.value || 0))); localStorage.setItem('commuteLabel', l.value.trim() || 'trajet');
+      localStorage.setItem('commuteMin', String(Math.max(0, +m.value || 0))); localStorage.setItem('commuteLabel', l.value.trim() || 'métro');
+      localStorage.setItem('backMin', String(Math.max(0, +bm.value || 0))); localStorage.setItem('backLabel', bl.value.trim() || 'taxi');
       const b = await db.kvGet('lastBriefing'); if (b && b.version === 4) renderBriefing(b);
     };
-    m.addEventListener('change', save); l.addEventListener('change', save);
+    [m, l, bm, bl].forEach((x) => x.addEventListener('change', save));
   }
 }
 
@@ -555,23 +557,27 @@ function updScroll() {
   pthumb.style.height = th + 'px';
   pthumb.style.transform = `translateY(${(tr - th) * (scrollY / max)}px)`;
 }
-addEventListener('scroll', updScroll, { passive: true });
+addEventListener('scroll', () => { if (!pscroll.classList.contains('drag')) updScroll(); }, { passive: true });
 addEventListener('resize', updScroll);
 setInterval(updScroll, 1500);
 {
   let drag = null;
+  // Le pouce suit le doigt tout de suite ; la page défile une fois par image (pas de saccade).
+  let raf = 0, want = 0;
   const go = (y) => {
     const r = pscroll.getBoundingClientRect(), th = pthumb.offsetHeight;
     const f = Math.max(0, Math.min(1, (y - r.top - (drag ?? th / 2)) / (r.height - th)));
-    scrollTo(0, f * (document.documentElement.scrollHeight - innerHeight));
+    pthumb.style.transform = `translateY(${(r.height - th) * f}px)`;
+    want = f * (document.documentElement.scrollHeight - innerHeight);
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; window.scrollTo({ top: want, behavior: 'instant' }); });
   };
   pscroll.addEventListener('pointerdown', (e) => {
     const tr = pthumb.getBoundingClientRect();
     drag = e.clientY >= tr.top && e.clientY <= tr.bottom ? e.clientY - tr.top : null;
-    pscroll.setPointerCapture(e.pointerId); go(e.clientY); drag ??= pthumb.offsetHeight / 2; e.preventDefault();
+    pscroll.classList.add('drag'); pscroll.setPointerCapture(e.pointerId); go(e.clientY); drag ??= pthumb.offsetHeight / 2; e.preventDefault();
   });
   pscroll.addEventListener('pointermove', (e) => { if (drag != null) go(e.clientY); });
-  const end = () => { drag = null; };
+  const end = () => { drag = null; pscroll.classList.remove('drag'); };
   pscroll.addEventListener('pointerup', end); pscroll.addEventListener('pointercancel', end);
 }
 

@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.12.0';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.12.0';
-import { abeam } from './airports.js?v=0.12.0';
-import { rwyPlan } from './rwy.js?v=0.12.0';
+import * as AB from './aviobook.js?v=0.12.1';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.12.1';
+import { abeam } from './airports.js?v=0.12.1';
+import { rwyPlan } from './rwy.js?v=0.12.1';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -551,7 +551,16 @@ function legFromNext(prev) {
 
 export function buildPreparation(dossiers, opts = {}) {
   const seenLeg = new Set();
-  const legs = dossiers.map((d) => AB.parseDossier(d.pages, d.fileName)).filter((l) => l.flight)
+  const legs = dossiers.map((d) => {
+    const l = AB.parseDossier(d.pages, d.fileName);
+    // Créneau (CTOT / SLOT) et fouille avion, s'ils figurent dans le dossier.
+    const t = d.pages.join('\n');
+    const c = /\b(?:CTOT|SLOT)\s*[:=]?\s*(\d{2}:?\d{2})\s*Z?\b/.exec(t);
+    if (c) l.ctot = c[1].replace(/^(\d{2})(\d{2})$/, '$1:$2') + 'Z';
+    const f = /(?:FOUILLE|SECURITY SEARCH|AIRCRAFT SEARCH)[^\n]{0,50}/i.exec(t);
+    if (f) l.search = f[0].trim();
+    return l;
+  }).filter((l) => l.flight)
     .filter((l) => !seenLeg.has(l.flight + l.std) && seenLeg.add(l.flight + l.std))
     .sort((a, b) => (a.std ?? 0) - (b.std ?? 0));
   if (!legs.length) return null;

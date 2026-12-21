@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.0';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.0';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.1';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.1';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan, withAtis } from './rwy.js?v=0.12.0';
+import { rwyPlan, withAtis } from './rwy.js?v=0.12.1';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -325,9 +325,9 @@ function drawSun(P) {
     const w = inFlightWindow(P, kind);
     return w ? `<div class="sun-hint">${lab} en vol pour un décollage entre <b>${Z(w[0])}</b> et <b>${Z(w[1])}</b></div>` : '';
   };
-  const box = P.el.querySelector('.if-sun-res');
-  box.innerHTML = (r ? `<div class="sun-h">☀︎ Lever</div>${line('Premières lueurs', r.m - tw(r))}${line('Soleil visible', r.m)}${line('Jour', r.m + tw(r))}` : '') + win('rises', 'Lever')
-    + (st ? `<div class="sun-h">☾ Coucher</div>${line('Disque disparaît', st.m)}${line('Nuit noire', st.m + tw(st))}` : '') + win('sets', 'Coucher');
+  // Quatre heures, rien d'autre : aube (premières lueurs), lever (disque visible), coucher (disque disparaît), nuit noire.
+  const cell = (k, m) => `<div class="sun-c"><small>${k}</small><b>${m == null ? '—' : Z(t0 + m * MIN)}</b></div>`;
+  P.el.querySelector('.if-sun-res').innerHTML = `<div class="sun-4">${cell('Aube', r ? r.m - tw(r) : null)}${cell('Lever', r ? r.m : null)}${cell('Coucher', st ? st.m : null)}${cell('Nuit noire', st ? st.m + tw(st) : null)}</div>`;
   // Points de lever / coucher sur la carte (seulement s'ils ont lieu en vol).
   const lay = P.layers.sun || (P.layers.sun = L.layerGroup().addTo(P.map));
   lay.clearLayers();
@@ -346,7 +346,7 @@ function buildPanel(leg, i, n) {
   const el = document.createElement('div');
   el.className = 'if-panel';
   el.innerHTML = `<div class="legh">${n > 1 ? (i === 0 ? 'ALLER' : i === n - 1 ? 'RETOUR' : 'LEG ' + (i + 1)) + ' · ' : ''}${esc(leg.flight)} · ${esc(leg.dep)} → ${esc(leg.dest)}</div>
-    <div class="if-sun ppv"><div class="sun-top"><b>LEVER / COUCHER DU SOLEIL</b><label>Décollage <b class="sun-to-v"></b></label></div>
+    <div class="if-sun ppv"><div class="sun-top"><b>SOLEIL</b><label>Décollage <b class="sun-to-v"></b></label></div>
       <input class="sun-to" type="range" min="-360" max="360" step="5" value="0">
       <div class="if-sun-res"></div></div>
     <div class="if-views"><button data-view="map" class="active">Carte</button>${CHARTS.map(([k, t]) => `<button data-view="${k}">${k === 'euroc' ? 'EUROC' : k === 'vprof' ? 'Coupe verticale' : t}</button>`).join('')}</div>
