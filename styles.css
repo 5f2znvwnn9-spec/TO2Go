@@ -689,3 +689,16 @@ body:has(#tools.active) main { padding-top:6px; padding-bottom:4px; }
 .wc-arr { fill:rgba(95,210,122,.18); }
 @media (max-width:600px) { .wc-list { font-size:16px; } .wc-wind { font-size:32px; } .wc-comp { font-size:19px; } .wc-dial { width:100%; margin-top:-8px; } .wc-rwyline { font-size:22px; } }
 .wc-limits[hidden] { display:none; }
+/* Tools v0.12.2 */
+.wc-wind { display:flex; justify-content:center; align-items:center; gap:4px; }
+.wc-in.wc-bigin { width:2.6em; font-size:44px; font-weight:500; padding:2px 4px; background:#1e1e20; border:2px solid #555; border-radius:10px; }
+.wc.over .wc-bigin { color:#ff5a52; border-color:#ff5a52; }
+.wc-qfut { fill:#2f2f31; font-size:11px; font-weight:700; letter-spacing:1px; }
+.wc-limt { cursor:pointer; text-decoration:underline; text-decoration-thickness:1px; }
+.wc-limits { margin-top:6px; }
+.wc-limits label { font-size:17px; display:inline-flex; align-items:center; gap:6px; }
+@media (max-width:600px) { .wc-in.wc-bigin { font-size:30px; } .wc-limits label { font-size:15px; } .wc-limits .wc-in { width:60px; font-size:18px; } }
+.wc-in::-webkit-outer-spin-button, .wc-in::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+.wc-in { -moz-appearance:textfield; }
+.wc-in.wc-bigin { width:3.1em; text-align:center; }
+.wc-in.wc-bigin[data-k=spd] { width:2.3em; }
