@@ -624,13 +624,67 @@ async function refreshFiches() {
   $('#ficheThemes').innerHTML = ['Toutes', ...themes].map((t) => `<button data-ftheme="${esc(t)}" class="${t === ficheTheme ? 'active' : ''}">${esc(t)} <small>${all.filter((d) => t === 'Toutes' || (d.folder || 'Divers') === t).length}</small></button>`).join('');
   $('#ficheThemeList').innerHTML = themes.map((t) => `<option value="${esc(t)}">`).join('');
   if (ficheTheme !== 'Toutes' && !$('#ficheTheme').value) $('#ficheTheme').value = ficheTheme;
-  const docs = all.filter((d) => ficheTheme === 'Toutes' || (d.folder || 'Divers') === ficheTheme);
+  const ord = ficheOrder(), rank = (d) => { const i = ord.indexOf(d.id); return i < 0 ? 1e9 : i; };
+  const docs = all.filter((d) => ficheTheme === 'Toutes' || (d.folder || 'Divers') === ficheTheme).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   $('#ficheList').innerHTML = docs.map((d) => thumbs.card(d, { open: 'data-fopen',
     sub: `${d.folder || 'Divers'} · ${d.pages} p. · ${fmtSize(d.size)}`,
     actions: `<button class="del" data-fdel="${d.id}">Supprimer</button>` })).join('')
     || '<li class="muted">Aucune fiche. Choisis un thème puis ajoute tes cours résumés (PDF, images, HTML ou texte).</li>';
   thumbs.hydrate($('#ficheList'));
 }
+// Checklist : appui long sur une vignette, puis glisser pour la ranger où l'on veut (ordre gardé sur l'appareil).
+function ficheOrder() { try { return JSON.parse(localStorage.getItem('ficheOrder') || '[]'); } catch { return []; } }
+{
+  const list = $('#ficheList');
+  let hold = null, drag = null, stopClick = false;
+  const cancel = () => { clearTimeout(hold); hold = null; };
+  list.addEventListener('pointerdown', (e) => {
+    const card = e.target.closest('.tcard');
+    if (!card || e.target.closest('.tmore,.tacts')) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    hold = setTimeout(() => {
+      hold = null;
+      const r = card.getBoundingClientRect();
+      drag = { card, dx: x0 - r.left, dy: y0 - r.top, id: e.pointerId };
+      card.classList.add('dragging');
+      try { list.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      navigator.vibrate?.(15);
+    }, 380);
+    const early = (ev) => { if (hold && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) cancel(); };
+    list.addEventListener('pointermove', early, { once: false });
+    setTimeout(() => list.removeEventListener('pointermove', early), 420);
+  });
+  list.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    e.preventDefault();
+    const { card } = drag;
+    card.style.visibility = 'hidden';
+    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('#ficheList .tcard');
+    card.style.visibility = '';
+    if (under && under !== card) {
+      const r = under.getBoundingClientRect();
+      const after = e.clientY > r.bottom - r.height / 3 || (e.clientY > r.top && e.clientX > r.left + r.width / 2);
+      list.insertBefore(card, after ? under.nextSibling : under);
+    }
+    // Défilement automatique près des bords de l'écran.
+    if (e.clientY < 90) scrollBy(0, -12); else if (e.clientY > innerHeight - 60) scrollBy(0, 12);
+  });
+  const end = () => {
+    cancel();
+    if (!drag) return;
+    drag.card.classList.remove('dragging');
+    drag = null; stopClick = true; setTimeout(() => { stopClick = false; }, 350);
+    const shown = [...list.querySelectorAll('.tcard')].map((c) => c.dataset.tid);
+    const rest = ficheOrder().filter((id) => !shown.includes(id));
+    localStorage.setItem('ficheOrder', JSON.stringify([...shown, ...rest]));
+  };
+  // iOS : empêcher le défilement de la page pendant qu'on déplace une vignette.
+  list.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
+  list.addEventListener('pointerup', end); list.addEventListener('pointercancel', end);
+  list.addEventListener('click', (e) => { if (stopClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  list.addEventListener('contextmenu', (e) => { if (e.target.closest('.tcard')) e.preventDefault(); });
+}
+
 document.addEventListener('click', async (e) => {
   const th = e.target.closest('[data-ftheme]');
   if (th) { ficheTheme = th.dataset.ftheme; localStorage.setItem('ficheThemeSel', ficheTheme); $('#ficheTheme').value = ficheTheme === 'Toutes' ? '' : ficheTheme; refreshFiches(); return; }
