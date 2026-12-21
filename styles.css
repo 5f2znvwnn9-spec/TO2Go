@@ -624,7 +624,7 @@ body:not(:has(#opslib.active)) .ol-bottom { display:none; }
 @media (max-width:600px) { .wc-list { font-size:19px; } .wc-wind { font-size:38px; } .wc-comp { font-size:22px; gap:16px; } .wc-dial { margin-top:-10px; } .wc-rwyline { font-size:30px; } .wc-in.wc-big { width:96px; font-size:30px; } }
 
 /* ===== En route : aller/retour et une carte à la fois, pleine largeur, ascenseur à droite ===== */
-body.ifOn main, body:has(#inflight.active) main { padding:4px 34px 8px 4px; }
+body.ifOn main, body:has(#inflight.active) main { padding:4px 40px 8px 4px; }
 .if-legs { display:flex; gap:6px; margin:2px 0 6px; }
 .if-legs button, .if-views button { flex:1; border:1px solid var(--ol); background:var(--card); color:var(--fg); border-radius:10px; padding:8px 10px; font-size:15px; }
 .if-legs button.active, .if-views button.active { background:var(--ol); color:#fff; }
@@ -646,3 +646,46 @@ details.fold #loadedOut { padding:0 10px 10px; }
 #briefingOut .sec > span::before { content:'⌄'; display:inline-block; width:18px; transition:transform .15s; }
 #briefingOut .sec.closed > span::before { transform:rotate(-90deg); }
 #briefingOut .sec small { display:none; }
+
+/* ===== v0.12.1 : briefing compact ===== */
+#briefingOut .sec { justify-content:center; text-align:center; position:relative; font-size:15px; letter-spacing:.5px; padding:5px 34px; color:#fff; }
+#briefingOut .sec > span::before { position:absolute; left:10px; }
+.fban .fb-rw { margin-top:8px; font-size:20px; font-weight:800; color:#ffd54a; letter-spacing:.3px; }
+.ppv .rlen1 { font-size:16px; font-weight:600; margin-left:6px; white-space:nowrap; }
+.tile .fadd2 { font-size:18px; color:#a86d00; }
+details.tem { display:block; }
+details.tem > summary { list-style:none; display:flex; align-items:center; gap:10px; cursor:pointer; }
+details.tem > summary::-webkit-details-marker { display:none; }
+details.tem > summary::after { content:'›'; margin-left:auto; font-size:20px; color:#999; transition:transform .15s; }
+details.tem[open] > summary::after { transform:rotate(90deg); }
+details.tem .dot { flex:0 0 14px; height:14px; border-radius:50%; background:currentColor; }
+details.tem.hi { color:#d93025; } details.tem.mid { color:#f29900; } details.tem.lo { color:#1fa84f; } details.tem.yel { color:#e6b800; }
+details.tem .tt { color:var(--fg); font-size:16px; }
+details.tem .temd { color:var(--fg); margin:6px 0 0 24px; }
+details.fthr > summary { cursor:pointer; list-style:none; } details.fthr > summary::-webkit-details-marker { display:none; }
+details.fthr > summary::after { content:' ›'; color:#999; }
+details.fthr > div { font-size:14px; margin:2px 0 4px; }
+details.nmore > summary { font-size:13px; color:#888; cursor:pointer; }
+.pscroll { width:34px; } .pthumb { will-change:transform; }
+.if-sun .sun-4 { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:6px; }
+.if-sun .sun-c { background:#fff; border-radius:8px; text-align:center; padding:6px 4px; }
+.if-sun .sun-c small { display:block; font-size:13px; font-weight:700; color:#8a6d00; }
+.if-sun .sun-c b { font-size:24px; font-weight:800; color:#222; }
+@media (max-width:600px) { .if-sun .sun-c b { font-size:18px; } }
+#fiches .list.tgrid { grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px; }
+@media (max-width:700px) { #fiches .list.tgrid { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; } }
+#fiches details.fold .fiche-add { padding:0 12px 6px; }
+/* Tools v0.12.1 : tout tient dans l'écran */
+#tools .tools-head { display:none; }
+body:has(#tools.active) main { padding-top:6px; padding-bottom:4px; }
+.wc { padding:10px 12px 12px; max-width:620px; }
+.wc-list { font-size:22px; line-height:1.35; }
+.wc-wind { font-size:44px; } .wc-comp { font-size:24px; }
+.wc-dial { width:min(100%, calc(100vh - 330px)); min-width:260px; margin:-24px auto 0; }
+.wc-rwyline { font-size:30px; gap:16px; margin-top:4px; flex-wrap:wrap; }
+.wc-rwyv { font-weight:600; }
+.wc-wl { font-size:18px; display:inline-flex; align-items:center; gap:4px; }
+.wc-wl .wc-in { width:68px; font-size:20px; padding:4px 6px; }
+.wc-arr { fill:rgba(95,210,122,.18); }
+@media (max-width:600px) { .wc-list { font-size:16px; } .wc-wind { font-size:32px; } .wc-comp { font-size:19px; } .wc-dial { width:100%; margin-top:-8px; } .wc-rwyline { font-size:22px; } }
+.wc-limits[hidden] { display:none; }

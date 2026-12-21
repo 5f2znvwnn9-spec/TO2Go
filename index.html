@@ -12,11 +12,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=0.12.0">
+  <link rel="stylesheet" href="styles.css?v=0.12.1">
 </head>
 <body>
   <nav>
-    <div class="brand" title="TO2Go v0.12.0"><b>TO2Go</b><span id="net" class="pill">…</span></div>
+    <div class="brand" title="TO2Go v0.12.1"><b>TO2Go</b><span id="net" class="pill">…</span></div>
     <div class="tabs">
     <button data-tab="briefing" class="active">Briefing</button>
     <button data-tab="inflight">En route</button>
@@ -82,15 +82,17 @@
     <section id="fiches" class="tab">
       <div class="syncbar"><button class="small ghost sync-now" data-only="fiche">⟳ Synchroniser les Checklists</button> <span class="sync-state muted"></span></div>
       <div id="ficheThemes" class="chips"></div>
+      <details class="fold"><summary>Ajouter des fichiers</summary>
       <div class="fiche-add">
-        <label>Thème <input id="ficheTheme" list="ficheThemeList" placeholder="ex. Météo, Performances, Cours CRM" style="width:220px"></label>
-        <datalist id="ficheThemeList"></datalist>
-      </div>
-      <label class="drop">
-        <input type="file" id="ficheInput" accept="application/pdf,image/*,.html,.htm,.md,.txt" multiple hidden>
-        <strong>Ajouter des fiches (PDF, images, HTML, texte)</strong>
-        <small>Tes cours résumés et ta doc, stockés dans l'appli et consultables hors ligne. Conservés lors des mises à jour.</small>
-      </label>
+          <label>Thème <input id="ficheTheme" list="ficheThemeList" placeholder="ex. Météo, Performances, Cours CRM" style="width:220px"></label>
+          <datalist id="ficheThemeList"></datalist>
+        </div>
+        <label class="drop">
+          <input type="file" id="ficheInput" accept="application/pdf,image/*,.html,.htm,.md,.txt" multiple hidden>
+          <strong>Ajouter des checklists (PDF, images, HTML, texte)</strong>
+          <small>Tes cours résumés et ta doc, stockés dans l'appli et consultables hors ligne. Conservés lors des mises à jour.</small>
+        </label>
+      </details>
       <input type="search" id="ficheSearch" placeholder="Rechercher dans les fiches…">
       <div id="ficheStatus" class="muted"></div>
       <ul id="ficheList" class="list tgrid"></ul>
@@ -105,6 +107,9 @@
       <p class="muted">Sert aux heures « départ maison » et « retour maison » du briefing.</p>
       <label>Durée (min) <input id="commuteMin" type="number" min="0" max="240" inputmode="numeric" style="width:80px"></label>
       <label>Moyen <input id="commuteLabel" type="text" placeholder="métro 14" style="width:140px"></label>
+      <h2>Trajet retour → maison</h2>
+      <label>Durée (min) <input id="backMin" type="number" min="0" max="240" inputmode="numeric" style="width:80px"></label>
+      <label>Moyen <input id="backLabel" type="text" placeholder="taxi" style="width:140px"></label>
       <h2>Google Drive (en ligne)</h2>
       <p class="muted">Avec du réseau, la Bibliothèque lit aussi tes dossiers Google Drive ; hors ligne, elle n'utilise que les documents de l'appareil.</p>
       <label>ID client Google <input id="gClientId" type="text" placeholder="…apps.googleusercontent.com" style="width:100%;max-width:420px"></label>
@@ -132,6 +137,6 @@
   </main>
 
   <div id="pageScroll" class="pscroll" hidden><div class="pthumb"></div></div>
-  <script type="module" src="app.js?v=0.12.0"></script>
+  <script type="module" src="app.js?v=0.12.1"></script>
 </body>
 </html>
