@@ -38,7 +38,7 @@ PDF.js (Mozilla, Apache 2.0) dans `vendor/`.
 Changer le numéro partout (imports `?v=`, `sw.js`, `APP_VERSION`, en-tête) en une commande :
 
 ```sh
-OLD=0.6.0 NEW=0.6.1; grep -rl "$OLD" --include=*.js --include=*.html . | xargs sed -i "s/$OLD/$NEW/g"
+OLD=0.6.0 NEW=0.6.1; grep -rlF "$OLD" --include=*.js --include=*.html --include=version.json --exclude-dir=data --exclude-dir=vendor . | xargs sed -i "s/\(v=\|v\|'\|\"\)$OLD/\1$NEW/g"   # jamais data/*.json (coordonnées)
 ```
 
 ## In-Flight
