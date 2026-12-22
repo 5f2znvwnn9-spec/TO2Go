@@ -2,6 +2,9 @@
 // La rose tourne avec le QFU (piste en haut), la flèche du vent se tire autour de la couronne.
 // Limites réglables (travers gauche/droite, arrière) ; à gauche, les vents acceptables autour du vent actuel.
 
+import * as db from './db.js?v=0.12.6';
+import { windOf, windPlan, withAtis, atisFor } from './rwy.js?v=0.12.6';
+
 const $ = (s, r = document) => r.querySelector(s);
 const ls = (k, d) => { const v = localStorage.getItem(k); return v == null ? d : +v; };
 const st = {
@@ -57,7 +60,11 @@ function roseSvg() {
 }
 
 function shell() {
-  $('#tools').innerHTML = `<div class="tools-head"><h2>Vent effectif</h2><span class="muted">Calculateur de vent de travers</span></div>
+  $('#tools').innerHTML = `<div class="tl-wrap">
+  <div class="tl-nav"><button data-tool="wind" class="on">Wind</button><button data-tool="hot">HOT</button><button data-tool="cold">Temp</button></div>
+  <div class="tl-body">
+  <div class="tl-panel" data-panel="wind">
+  <div class="wc-pre" hidden><div class="wc-chips"></div><div class="wc-src"></div></div>
   <div class="wc">
     <div class="wc-top">
       <div><div class="wc-lh"></div><ol class="wc-list"></ol></div>
@@ -69,7 +76,11 @@ function shell() {
       <label>Crosswind max <input type="number" inputmode="numeric" class="wc-in" data-k="xw" min="0" max="60"> kt</label>
       <label>Tailwind max <input type="number" inputmode="numeric" class="wc-in" data-k="tw" min="0" max="30"> kt</label>
     </div>
-  </div>`;
+  </div>
+  </div>
+  <div class="tl-panel" data-panel="hot" hidden><div class="hot-soon"><h2>HOT</h2><p>Holdover Time : à venir, à partir des tableaux HOT de la Bibliothèque.</p></div></div>
+  <div class="tl-panel" data-panel="cold" hidden><div class="hot-soon"><h2>Temp</h2><p>Correction d'altitude par temps froid : à venir, sur le modèle de Lido.</p></div></div>
+  </div></div>`;
   const root = $('#tools');
   root.addEventListener('input', (e) => {
     const k = e.target.dataset.k;
@@ -81,6 +92,10 @@ function shell() {
     save(); draw(e.target);
   });
   root.addEventListener('click', (e) => {
+    const tb = e.target.closest('[data-tool]');
+    if (tb) { showTool(tb.dataset.tool); return; }
+    const pc = e.target.closest('[data-pre]');
+    if (pc) { applyPreset(+pc.dataset.pre); return; }
     const ed = e.target.closest('[data-edit]');
     if (ed) { const i = $(`.wc-limits [data-k="${ed.dataset.edit}"]`, root); i.focus(); i.select?.(); return; }
     const li = e.target.closest('[data-wdir]');
@@ -173,8 +188,85 @@ function draw(except) {
   $('.wc-lh', root).textContent = `Vent max autorisé (${st.xw}/${st.tw} kt)`;
 }
 
+function showTool(t) {
+  localStorage.setItem('toolTab', t);
+  document.querySelectorAll('#tools [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
+  document.querySelectorAll('#tools [data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== t; });
+}
+
+// ---------------------------------------------------------------- Pré-réglage depuis le dernier briefing
+// Pour chaque terrain du vol (départ, arrivée) : piste prévue (ATIS collé > piste calculée) et vent attendu
+// (ATIS collé < 3 h, sinon METAR si on est dans la fenêtre, sinon vent prévu du TAF sur la fenêtre).
+let presets = [], cur = -1;
+const MIN = 60e3, hm = (t) => new Date(t).toISOString().slice(11, 16);
+export function atisWind(txt) {
+  const t = String(txt || '').toUpperCase();
+  const w = windOf(t);
+  if (w) return w;
+  const m = /\bWIND\s*:?\s*(\d{3}|VRB|VARIABLE)\s*(?:DEG(?:REES?)?)?\s*[\/,]?\s*(\d{1,2})\s*(?:KT|KTS|KNOTS?)(?:[^.]{0,20}?(?:GUSTS?|MAX(?:IMUM)?)\s*(\d{2})\s*(?:KT|KTS|KNOTS?))?/.exec(t);
+  return m ? { dir: /^\d/.test(m[1]) ? +m[1] : null, kt: +m[2], gust: m[3] ? +m[3] : null } : null;
+}
+const wTxt = (w) => (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + String(w.kt).padStart(2, '0') + (w.gust ? 'G' + w.gust : '');
+
+let apData = null;
+async function buildPresets() {
+  const b = await db.kvGet('lastBriefing').catch(() => null);
+  if (!b || b.version !== 4 || !b.wxByLeg) return [];
+  apData ||= await fetch('data/ap.json').then((r) => r.json()).catch(() => null);
+  const now = Date.now(), out = [];
+  for (const l of b.legs || []) {
+    const W = b.wxByLeg[l.flight] || {};
+    for (const [w, dep] of [[W.dep, true], [W.dest, false]]) {
+      if (!w?.ad) continue;
+      const plan = withAtis(w.ad, w.plan || (dep && l.depRwy ? { rwy: l.depRwy } : null), dep);
+      const id = plan?.rwy;
+      if (!id) continue;
+      const r = (apData?.[w.ad]?.[5] || []).find(([x]) => x === id);
+      const hdg = r ? r[1] : (+id.slice(0, 2) * 10);
+      const at = atisFor(w.ad), aw = at && atisWind(at.txt);
+      let wind = null, src = '';
+      if (aw) { wind = aw; src = 'ATIS'; }
+      else if (w.metar && w.from && now > w.from - 60 * MIN && now < (w.to || w.from) + 30 * MIN) { wind = windOf(w.metar); src = 'METAR'; }
+      if (!wind) { wind = windPlan(w.tafWin) || windOf(w.taf); src = wind ? `TAF [${hm(w.from)}–${hm(w.to)}Z]` : ''; }
+      if (!wind && w.metar) { wind = windOf(w.metar); src = 'METAR'; }
+      out.push({ key: `${b.createdAt}|${l.flight}|${dep ? 'D' : 'A'}`, ad: w.ad, dep, rwy: id, hdg, wind, src, end: w.to || w.from || 0 });
+    }
+  }
+  return out;
+}
+function applyPreset(i, quiet) {
+  const p = presets[i];
+  if (!p) return;
+  cur = i;
+  st.rwy = norm360(p.hdg) || 360;
+  if (p.wind) {
+    if (p.wind.dir != null) st.dir = norm360(Math.round(p.wind.dir / 10) * 10) || 360;
+    st.spd = Math.min(99, p.wind.gust || p.wind.kt); // rafale prise en compte pour les limites
+  }
+  if (!quiet) localStorage.setItem('wcAuto', p.key);
+  save(); renderPresets(); draw();
+}
+function renderPresets() {
+  const box = $('#tools .wc-pre');
+  if (!box) return;
+  box.hidden = !presets.length;
+  $('.wc-chips', box).innerHTML = presets.map((p, i) => `<button data-pre="${i}" class="${i === cur ? 'on' : ''}"><b>${p.ad}</b> ${p.rwy}<small>${p.dep ? 'DEP' : 'ARR'}</small></button>`).join('');
+  const p = presets[cur];
+  $('.wc-src', box).textContent = p ? (p.wind ? `Vent ${p.src} : ${wTxt(p.wind)}` : 'Vent non trouvé') : '';
+}
+
 let ready = false;
-export function openTools() {
-  if (!ready) { shell(); ready = true; }
+export async function openTools() {
+  if (!ready) { shell(); ready = true; showTool(localStorage.getItem('toolTab') || 'wind'); }
   draw();
+  presets = await buildPresets();
+  cur = -1;
+  if (!presets.length) { renderPresets(); return; }
+  // Terrain par défaut : le prochain dont la fenêtre n'est pas passée, sinon la première arrivée.
+  const now = Date.now();
+  let def = presets.findIndex((p) => p.end > now - 30 * MIN);
+  if (def < 0) def = Math.max(0, presets.findIndex((p) => !p.dep));
+  // On applique automatiquement une seule fois par terrain et par briefing ; les réglages à la main restent.
+  if (localStorage.getItem('wcAuto') !== presets[def].key) applyPreset(def);
+  else { cur = def; renderPresets(); }
 }

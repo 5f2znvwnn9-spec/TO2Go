@@ -1,7 +1,7 @@
 // Vignettes façon Google Drive pour Bibliothèque et Fiche info.
 // Générées sur l'appareil à la première vue (1re page du PDF / image), gardées dans kv 'thumb:<id>'.
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.5';
-import * as db from './db.js?v=0.12.5';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.6';
+import * as db from './db.js?v=0.12.6';
 
 const W = 360; // largeur de la vignette en px
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
