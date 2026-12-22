@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.12.10';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.12.10';
-import { abeam } from './airports.js?v=0.12.10';
-import { rwyPlan } from './rwy.js?v=0.12.10';
+import * as AB from './aviobook.js?v=0.12.11';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.12.11';
+import { abeam } from './airports.js?v=0.12.11';
+import { rwyPlan } from './rwy.js?v=0.12.11';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -376,7 +376,8 @@ export function fuelChoice(leg, W, notams = {}, tafs = {}, planFn = null) {
   const perMin = f.final ? f.final / 30 : 70; // kg/min en attente (réserve finale = 30 min)
   const kgMin = (m) => Math.round(perMin * m / 10) * 10;
   const threats = [];
-  const T = (level, title, why, kg = 0) => threats.push({ level, title, why, kg });
+  // cond : carburant à ajouter seulement si la menace se confirme, montré à part, hors du total.
+  const T = (level, title, why, kg = 0, cond = 0) => threats.push({ level, title, why, kg, cond });
   const dep = W?.dep, dest = W?.dest, altn = W?.altn;
   const toks = (w) => (w?.groups || []).flatMap((g) => g.wx);
   // Charge réelle plus forte que l'OFP : ZFW attendue = BASIC WEIGHT + équipage (≈ 510 kg) + PAX × 88 kg
@@ -395,9 +396,10 @@ export function fuelChoice(leg, W, notams = {}, tafs = {}, planFn = null) {
   }
   // LVP au départ (Manex A 08-01-07, ligne 1) : visibilité ≤ 800 m ou plafond ≤ 200 ft au TAF vers l'ETOT.
   const lowTok = toks(dep).filter((x) => (/^\d{4}$/.test(x) && +x <= 800) || (/^(BKN|OVC|VV)(\d{3})$/.test(x) && +x.slice(-3) <= 2));
+  const deice = dep?.temp != null && dep.temp <= 3 && toks(dep).some((x) => /^(?:\+|-)?(?:FZ|SH)?(RA|DZ|SN|SG|PL|FG|BR)$/.test(x));
   if (lowTok.length) T('élevé', `LVP possibles au départ ${leg.dep}`, `TAF ${uniq(lowTok).join(' ')} vers l'ETOT : attente au sol et roulage LVP (Manex A 08-01-07, ligne 1).`, 300);
-  const wet = toks(dep).some((x) => /^(?:\+|-)?(?:FZ|SH)?(RA|DZ|SN|SG|PL|FG|BR)$/.test(x));
-  if (dep?.temp != null && dep.temp <= 3 && wet) T('modéré', `Dégivrage possible à ${leg.dep}`, `OAT ${dep.temp} °C avec précipitations ou brume : roulage et attente au dégivrage plus longs.`, f.taxi || 200);
+  // Dégivrage : +300 kg à part, « si dégivrage », comme le briefing PPV (Bari 23/12) ; déjà couvert si LVP au départ (même ligne 1).
+  if (deice) T('modéré', `Dégivrage possible à ${leg.dep}`, `OAT ${dep.temp} °C avec précipitations ou brume : roulage et attente au dégivrage plus longs${lowTok.length ? ' (déjà couvert par les 300 kg LVP)' : ''}.`, 0, lowTok.length ? 0 : 300);
   const hz = dest?.hz || new Map();
   const destBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => hz.has(k));
   const dTok = toks(dest);
@@ -466,10 +468,14 @@ export function fuelChoice(leg, W, notams = {}, tafs = {}, planFn = null) {
     }
   }
   const altBad = ['ts', 'fg', 'vis', 'ceil'].filter((k) => altn?.hz?.has(k));
-  if (altBad.length && !altDone) T(destBad.length ? 'élevé' : 'modéré', `Dégagement ${leg.altn} lui aussi dégradé (${altBad.map((k) => altn.hz.get(k).toLowerCase()).join(', ')})`, destBad.length ? 'Même masse d\'air que la destination : envisager un dégagement plus éloigné et le carburant qui va avec (nouvel OFP).' : 'Vérifier les minima de planification du dégagement.', 0);
+  // Matrice ligne 4 au dégagement : +500 kg si l'orage n'est qu'au dégagement (Brindisi, PPV Bari 23/12). La ligne 4 ne compte qu'une fois.
+  const altTs = altHz.has('ts') && !hz.has('ts') && !altDone;
+  if (altTs) T('élevé', `Orages / CB au dégagement ${leg.altn}`, `TAF ${leg.altn} avec TS ou CB à l'heure utile. Manex A 08-01-07, ligne 4. Voir aussi un ALTN épargné (nouvel OFP).`, 500);
+  if (altBad.length && !altDone && !(altTs && altBad.length === 1)) T(destBad.length ? 'élevé' : 'modéré', `Dégagement ${leg.altn} lui aussi dégradé (${altBad.map((k) => altn.hz.get(k).toLowerCase()).join(', ')})`, destBad.length ? 'Même masse d\'air que la destination : envisager un dégagement plus éloigné et le carburant qui va avec (nouvel OFP).' : 'Vérifier les minima de planification du dégagement.', 0);
+  // Orly : travaux et approches TEMPO sont déjà dans l'OFP, le briefing PPV n'ajoute rien (Malte, Djerba, Lisbonne, Monastir).
   const eta = leg.eta ?? leg.sta;
   const rwyN = (notams[leg.dest]?.list || []).filter((n) => /RWY[^·]*ferm|approches TEMPO|ILS[^·]*(hors service|U\/S|indispon)/i.test(n.line?.txt || n.fr || '') && (!eta || activeAt(n, eta - H, eta + H)));
-  if (rwyN.length) T('modéré', `Configuration réduite à ${leg.dest}`, `${uniq(rwyN.map((n) => (n.line?.txt || n.fr).replace(/\*\*/g, '').split(' · ')[0])).slice(0, 2).join(' ; ')} : guidage radar et trajectoire plus longs, prévoir 5 min.`, kgMin(5));
+  if (rwyN.length) T('modéré', `Configuration réduite à ${leg.dest}`, `${uniq(rwyN.map((n) => (n.line?.txt || n.fr).replace(/\*\*/g, '').split(' · ')[0])).slice(0, 2).join(' ; ')} : guidage radar et trajectoire plus longs${leg.dest === 'LFPO' ? '' : ', prévoir 5 min'}.`, leg.dest === 'LFPO' ? 0 : kgMin(5));
   if (leg.turnMin != null && leg.turnMin <= 40) T('faible', `Escale courte à ${leg.dest} (${leg.turnMin} min)`, 'Le carburant du retour se décide avant le départ : avoir le chiffre en tête dès l\'arrivée.', 0);
   if (f.tankering) T('faible', 'Tankering prévu par l\'OFP', `${f.tankering} kg déjà inclus dans l'OFP.`, 0);
   threats.sort((a, b) => LVL[a.level] - LVL[b.level]);
@@ -628,6 +634,7 @@ export function buildPreparation(dossiers, opts = {}) {
     [/^Avion plus chargé/, (l, t) => `Faire refaire l'OFP par le Dispatch avec la ZFW réelle ; vérifier l'OptiClimb (vitesses, niveaux) ; à défaut emporter +${t.kg} kg`],
     [/^Remise de gaz/, (l, t) => `Emporter +${t.kg} kg (une 2e approche) ; briefer la remise de gaz, les limites de vent et le windshear ; décider tôt du dégagement ${l.altn || ''}`],
     [/^Dégagement .* dans la même météo/, (l, t) => `Prendre l'ALTN épargné de l'OFP (+${t.kg} kg) ; le faire mettre dans l'OFP ; garder ${l.altn || ''} en secours`],
+    [/^Orages \/ CB au dégagement/, (l, t) => `Emporter +${t.kg} kg (ligne 4) ; demander au Dispatch un ALTN hors orages ; relire le TAF ${l.altn || ''} avant de signer`],
     [/^Orages/, (l, t) => `Emporter +${t.kg} kg (ligne 4) ; contourner au radar ; briefer la remise de gaz et le dégagement ${l.altn || ''}`],
     [/^LVP possibles à l'arrivée|^Brouillard du soir/, (l, t) => `Emporter +${t.kg} kg minimum (ligne 3) ; briefer LVP et CAT II/III ; +350 kg par tranche de 10 min de retard (ligne 5) ; vérifier ALTN ${l.altn || ''}`],
   ];
