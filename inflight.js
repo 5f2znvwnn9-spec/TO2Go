@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.11';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.11';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.12';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.12';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan, withAtis } from './rwy.js?v=0.12.11';
+import { rwyPlan, rwyLines, withAtis } from './rwy.js?v=0.12.12';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -101,14 +101,14 @@ function nightOverlay(P, ts) {
 }
 
 // --------------------------------------------------------------- terrains
-const linesOf = (ad) => (brief.notams?.[ad]?.list || []).map((n) => n.line?.txt || '');
+const linesOf = (ad, w) => rwyLines(ad, brief.notams?.[ad]?.list, w?.from ?? Date.now(), w?.to ?? w?.from ?? Date.now());
 function wxFor(ad, w, extra = {}) {
   const st = brief.station?.[ad] || brief.stationAll?.[ad];
   const live = liveWx[ad];
   const metar = live?.metar || w?.metar || brief.wxAll?.[ad]?.metar;
   const tafW = extra.tafWin || w?.tafWin;
   const taf = live?.taf || (!tafW ? brief.wxAll?.[ad]?.taf : null);
-  const plan0 = (!live && (w?.plan || extra.plan)) || rwyPlan(ad, { ofpRwy: w?.rwy || null, wxText: tafW || (taf || '').replace(/^TAF (AMD |COR )?[A-Z]{4} \S+ \S+ /, '') || metar, cat: st?.cat || [], lines: linesOf(ad), ap: data.ap });
+  const plan0 = (!live && (w?.plan || extra.plan)) || rwyPlan(ad, { ofpRwy: w?.rwy || null, wxText: tafW || (taf || '').replace(/^TAF (AMD |COR )?[A-Z]{4} \S+ \S+ /, '') || metar, cat: st?.cat || [], lines: linesOf(ad, w), ap: data.ap, arr: w?.role !== 'Départ' });
   const plan = withAtis(ad, plan0, w?.role === 'Départ');
   return { st, live, metar, tafW, taf, plan };
 }
@@ -133,7 +133,7 @@ function adPopup(ad, role, w, extra = {}) {
   return `<div class="adpop"><b>${esc(ad)}</b> ${esc(a?.[2] || '')} <small>${esc(role)}</small>
     ${metar ? `<div class="mono"><b>METAR</b> ${esc(metar)}${live?.metar ? ' <small>(en ligne)</small>' : ''}</div>` : ''}
     ${(() => { const full = live?.taf || brief.wxAll?.[ad]?.taf || taf; if (full && extra.pass) return `<div class="mono"><b>TAF</b> ${tafMark(full, extra.pass)}${live?.taf ? ' <small>(en ligne)</small>' : ''}</div>`; return tafW ? `<div class="mono"><b>TAF utile</b> ${esc(tafW)}</div>` : taf ? `<div class="mono"><b>TAF</b> ${esc(taf)}</div>` : ''; })()}
-    <div><b>Piste</b> : ${plan?.rwy ? `<b class="qfu">${esc(plan.rwy)}</b> <small>(${plan.src === 'ATIS' ? 'ATIS' : plan.src === 'OFP' ? 'OFP' : plan.src === 'notam' ? 'RWY ' + esc(plan.ofpClosed) + ' fermée NOTAM' : plan.src === 'vent' ? 'vent ' + esc(plan.windTxt) : 'vent faible'})</small>${rlenOf(ad, plan) ? ` · <b>${rlenOf(ad, plan).toLocaleString('fr-FR')} m</b>` : ''}` : ''}${plan?.wind ? ` · ${esc(plan.wind)} possible` : ''}</div>
+    <div><b>Piste</b> : ${plan?.rwy ? `<b class="qfu">${esc(plan.rwy)}</b> <small>(${plan.src === 'ATIS' ? 'ATIS' : plan.src === 'OFP' ? 'OFP' : plan.src === 'notam' ? 'RWY ' + esc(plan.ofpClosed) + ' fermée NOTAM' : plan.src === 'orly' ? 'configuration Orly' : plan.src === 'vent' ? 'vent ' + esc(plan.windTxt) : 'vent faible'})</small>${rlenOf(ad, plan) ? ` · <b>${rlenOf(ad, plan).toLocaleString('fr-FR')} m</b>` : ''}` : ''}${plan?.wind ? ` · ${esc(plan.wind)} possible` : ''}</div>
     ${plan?.apch ? `<div><b>Approche</b> : ${esc(plan.apch)}</div><div><small>${plan.minima.map(esc).join('<br>')}</small></div>` : ''}
     ${a ? `<div><small>Altitude ${a[4]} ft · pistes ${a[5].filter((r, i) => i % 2 === 0).map((r) => esc(r[0])).join(', ')}</small></div>` : ''}
     ${st?.cpdlc ? `<div><small>CPDLC ${esc(st.cpdlc)} · NADP ${esc(st.nadp || '—')}</small></div>` : ''}
