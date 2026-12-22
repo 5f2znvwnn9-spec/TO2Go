@@ -78,7 +78,17 @@ function shell() {
     </div>
   </div>
   </div>
-  <div class="tl-panel" data-panel="hot" hidden><div class="hot-soon"><h2>HOT</h2><p>Holdover Time : à venir, à partir des tableaux HOT de la Bibliothèque.</p></div></div>
+  <div class="tl-panel" data-panel="hot" hidden><div class="hot">
+    <div class="hot-h">Fluide <span class="hot-doc"></span></div>
+    <div class="hot-fl"></div>
+    <div class="hot-h">Chrono</div>
+    <div class="hot-ch">
+      <label>Début (Z) <input type="time" class="hot-in" data-h="start"></label>
+      <label>HOT <input type="text" inputmode="numeric" placeholder="h:mm" class="hot-in" data-h="max"></label>
+      <button class="hot-now">Maintenant</button>
+    </div>
+    <div class="hot-out"></div>
+  </div></div>
   <div class="tl-panel" data-panel="cold" hidden><div class="hot-soon"><h2>Temp</h2><p>Correction d'altitude par temps froid : à venir, sur le modèle de Lido.</p></div></div>
   </div></div>`;
   const root = $('#tools');
@@ -188,6 +198,83 @@ function draw(except) {
   $('.wc-lh', root).textContent = `Vent max autorisé (${st.xw}/${st.tw} kt)`;
 }
 
+// ---------------------------------------------------------------- HOT
+// Les valeurs restent celles du document officiel « Tableaux HOT » importé dans la Bibliothèque (jamais dans le dépôt) :
+// on ouvre la page du fluide choisi, puis le chrono décompte à partir du début du traitement et du HOT lu.
+export const FLUIDS = [
+  ['Givre actif', /TABLE HOT EN CONDITION DE GIVRE ACTIF/],
+  ['Type I', /^\s*TYPE 1\s*$/m],
+  ['Type II', /TYPE 2\s*:\s*G[ÉE]N[ÉE]RALIT[ÉE]/],
+  ['Kilfrost ABC-K Plus', /TYPE 2\s*:\s*KILFROST ABC-K PLUS/],
+  ['Polar Guard II', /TYPE 2\s*:\s*CRYOTECH POLAR GUARD II/],
+  ['Ecowing AD-2', /TYPE 2\s*:\s*ABAX ECOWING AD-2/],
+  ['Safewing MP II Flight', /TYPE 2\s*:\s*CLARIANT SAFEWING MP II FLIGHT/],
+  ['Type IV', /TYPE 4\s*:\s*G[ÉE]N[ÉE]RALIT[ÉE]/],
+  ['Ecowing AD-49', /TYPE 4\s*:\s*ABAX ECOWING AD-49/],
+  ['MP IV Launch', /TYPE 4\s*:\s*CLARIANT SAFEWING MP IV LAUNCH\s*$/m],
+  ['MP IV Launch Plus', /TYPE 4\s*:\s*CLARIANT SAFEWING MP IV LAUNCH PLUS/],
+  ['Kilfrost ABC-S Plus', /TYPE 4\s*:\s*KILFROST ABC-S PLUS/],
+];
+async function hotDoc() {
+  const docs = await db.listDocs().catch(() => []);
+  return docs.find((d) => /tableaux\s*hot|holdover|hold\s*over/i.test(d.name)) || null;
+}
+export async function hotPage(doc, re) {
+  // Page de la table : celle où le titre est suivi de « Ident: » (les sommaires n'en ont pas).
+  for (let n = 1; n <= (doc.pages || 80); n++) {
+    const t = (await db.pageText(doc.id, n)).toUpperCase();
+    if (!t && n > (doc.pages || 0)) break;
+    const m = re.exec(t);
+    if (m && /IDENT\s*:/.test(t.slice(m.index, m.index + m[0].length + 40))) return n;
+  }
+  return 1;
+}
+const parseHm = (v) => { const m = /^(\d{1,2})[:h.]?(\d{2})$/.exec(String(v || '').trim()); return m ? (+m[1] * 60 + +m[2]) : null; };
+let hotTimer = null;
+function hotTick() {
+  const out = $('#tools .hot-out');
+  if (!out) return;
+  const start = localStorage.getItem('hotStart'), max = parseHm(localStorage.getItem('hotMax'));
+  if (!start || max == null) { out.innerHTML = ''; return; }
+  const [h, m] = start.split(':').map(Number);
+  const now = new Date();
+  let t0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h, m);
+  if (t0 - now > 12 * 3600e3) t0 -= 86400e3;
+  const end = t0 + max * 60e3, left = Math.round((end - now) / 1000);
+  const a = Math.abs(left), txt = `${left < 0 ? '−' : ''}${Math.floor(a / 3600)}:${String(Math.floor(a / 60) % 60).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+  out.className = 'hot-out' + (left < 0 ? ' bad' : left < 300 ? ' warn' : '');
+  out.innerHTML = `<div class="hot-left">${txt}</div><div>Fin du HOT <b>${new Date(end).toISOString().slice(11, 16)}Z</b></div>`;
+}
+async function hotInit() {
+  const root = $('#tools .hot');
+  $('.hot-fl', root).innerHTML = FLUIDS.map(([n], i) => `<button data-fluid="${i}">${n}</button>`).join('');
+  const doc = await hotDoc();
+  $('.hot-doc', root).textContent = doc ? '· ' + doc.name.replace(/\.pdf$/i, '').replace(/^.*?Tableaux/i, 'Tableaux') : '· importer « Tableaux HOT » dans la Bibliothèque';
+  $('.hot-doc', root).classList.toggle('ok', !!doc);
+  root.querySelectorAll('.hot-in').forEach((i) => { i.value = localStorage.getItem(i.dataset.h === 'start' ? 'hotStart' : 'hotMax') || ''; });
+  root.addEventListener('click', async (e) => {
+    const f = e.target.closest('[data-fluid]');
+    if (f) {
+      const d = await hotDoc();
+      if (!d) return;
+      const page = await hotPage(d, FLUIDS[+f.dataset.fluid][1]);
+      const { openViewer } = await import('./viewer.js?v=0.12.6');
+      openViewer(await db.getBlob(d.id), d.name, { page });
+      return;
+    }
+    if (e.target.closest('.hot-now')) {
+      const v = new Date().toISOString().slice(11, 16);
+      $('[data-h=start]', root).value = v; localStorage.setItem('hotStart', v); hotTick();
+    }
+  });
+  root.addEventListener('input', (e) => {
+    const k = e.target.dataset.h;
+    if (k) { localStorage.setItem(k === 'start' ? 'hotStart' : 'hotMax', e.target.value); hotTick(); }
+  });
+  hotTick();
+  hotTimer ||= setInterval(hotTick, 1000);
+}
+
 function showTool(t) {
   localStorage.setItem('toolTab', t);
   document.querySelectorAll('#tools [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
@@ -257,7 +344,7 @@ function renderPresets() {
 
 let ready = false;
 export async function openTools() {
-  if (!ready) { shell(); ready = true; showTool(localStorage.getItem('toolTab') || 'wind'); }
+  if (!ready) { shell(); ready = true; showTool(localStorage.getItem('toolTab') || 'wind'); hotInit(); }
   draw();
   presets = await buildPresets();
   cur = -1;

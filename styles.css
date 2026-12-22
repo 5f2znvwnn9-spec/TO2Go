@@ -754,3 +754,13 @@ details.if-sun2 .sun-body input { flex:1; }
 .tl-nav { background:transparent; }
 .wc-src { color:inherit; opacity:.85; }
 body:has(.wc-pre:not([hidden])) .wc-dial { width:min(100%, calc(100vh - 440px)); }
+.hot { background:#2f2f31; color:#fff; border-radius:16px; padding:14px; max-width:620px; }
+.hot-h { color:var(--ol); font-weight:600; font-size:18px; margin:4px 0 8px; } .hot-doc { color:#ffb84d; font-weight:400; font-size:15px; }
+.hot-fl { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin-bottom:12px; }
+.hot-fl button, .hot-now { background:#1e1e20; color:#fff; border:1px solid #555; border-radius:10px; padding:12px 8px; font:inherit; font-size:16px; }
+.hot-ch { display:flex; flex-wrap:wrap; gap:12px; align-items:center; font-size:18px; }
+.hot-in { width:110px; font-size:24px; padding:6px 8px; border-radius:8px; border:1px solid #666; background:#1e1e20; color:#fff; text-align:center; }
+.hot-out { text-align:center; margin-top:14px; font-size:20px; } .hot-left { font-size:56px; font-weight:600; font-variant-numeric:tabular-nums; color:var(--ol); }
+.hot-out.warn .hot-left { color:#ffb84d; } .hot-out.bad .hot-left { color:#ff5a52; }
+@media (max-width:600px) { .hot-fl { grid-template-columns:1fr 1fr; } .hot-fl button { font-size:14px; padding:10px 4px; } .hot-left { font-size:44px; } }
+.hot-in { color-scheme:dark; } .hot-doc.ok { color:#bbb; }
