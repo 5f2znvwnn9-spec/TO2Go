@@ -796,3 +796,20 @@ details.if-sun2 .sun-hint { font-size:15px; padding:5px 0; }
 @keyframes olspin { to { transform:rotate(360deg); } }
 .ol-sync { grid-column:1 / -1; font-size:15px; color:#555; text-align:center; }
 .ol-sync:empty { display:none; }
+/* v0.12.9 iPhone : vents max autorisés en gros, toujours empilés à gauche */
+@media (max-width:600px) {
+  .wc-top { grid-template-columns:auto 1fr; gap:8px; }
+  .wc-lh { font-size:14px; color:#ccc; max-width:96px; line-height:1.15; margin-bottom:2px; }
+  .wc-list { font-size:24px; line-height:1.28; }
+  .wc-list li.cur { font-size:27px; }
+  .wc-wind { font-size:30px; white-space:nowrap; }
+  .wc-in.wc-bigin { width:66px; font-size:30px; padding:4px 2px; }
+  .wc-comp { font-size:20px; gap:10px; flex-wrap:wrap; }
+  .wc-dial { margin-top:-14px; }
+}
+/* XWind max à gauche, TL max à droite, grosses cases sur une ligne */
+.wc-limits { flex-wrap:nowrap; justify-content:space-between; align-items:center; gap:10px; }
+.wc-limits label { display:flex; align-items:center; gap:8px; font-size:20px; font-weight:600; }
+.wc-in.wc-lim-in { width:72px; font-size:30px; padding:4px 6px; border:2px solid #555; border-radius:10px; }
+@media (max-width:600px) { .wc-limits label { font-size:16px; gap:6px; } .wc-in.wc-lim-in { width:60px; font-size:26px; } .wc-rwyline { font-size:26px; margin-top:0; } }
+@media (max-width:600px) { .wc-limits label { white-space:nowrap; font-size:15px; gap:4px; } .wc-limits { gap:4px; } .wc-in.wc-lim-in { width:54px; } }
