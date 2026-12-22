@@ -1,19 +1,19 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.4';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.4';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.6';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.6';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan, withAtis } from './rwy.js?v=0.12.4';
+import { rwyPlan, withAtis } from './rwy.js?v=0.12.6';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
-const NM100 = 100;
+const NM100 = 200; // terrains consultables jusqu'à 200 NM de la route (hôpital, dégagement…)
 
 async function loadData() {
   if (data) return data;
@@ -112,12 +112,27 @@ function wxFor(ad, w, extra = {}) {
   const plan = withAtis(ad, plan0, w?.role === 'Départ');
   return { st, live, metar, tafW, taf, plan };
 }
+// TAF : surligne en jaune les groupes valables à l'heure de passage t (ms UTC).
+function tafMark(taf, t) {
+  const at = new Date(t), toMs = (dd, hh) => { const d = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), +dd, +hh)); if (+dd - at.getUTCDate() > 15) d.setUTCMonth(d.getUTCMonth() - 1); if (at.getUTCDate() - +dd > 15) d.setUTCMonth(d.getUTCMonth() + 1); return d.getTime(); };
+  const groups = [];
+  String(taf).split(/\s+/).forEach((w) => { if (!groups.length || (/^(BECMG|TEMPO|FM\d{6}|PROB\d{2})$/.test(w) && !/^PROB\d{2}$/.test(groups[groups.length - 1].slice(-1)[0] || ''))) groups.push([]); groups[groups.length - 1].push(w); });
+  return groups.map((g, i) => {
+    const per = g.map((w) => /^(\d{2})(\d{2})\/(\d{2})(\d{2})$/.exec(w)).find(Boolean);
+    const fm = /^FM(\d{2})(\d{2})(\d{2})$/.exec(g[0]);
+    let on = false;
+    if (per) on = t >= toMs(per[1], per[2]) && t <= toMs(per[3], per[4]);
+    if (fm) { const a = toMs(fm[1], fm[2]); const nx = groups.slice(i + 1).find((x) => /^FM/.test(x[0])); const nm = nx && /^FM(\d{2})(\d{2})/.exec(nx[0]); on = t >= a && (!nm || t < toMs(nm[1], nm[2])); }
+    const txt = esc(g.join(' '));
+    return on && i > 0 ? `<mark>${txt}</mark>` : i === 0 && on ? `<mark>${txt}</mark>` : txt;
+  }).join(' ');
+}
 function adPopup(ad, role, w, extra = {}) {
   const a = data.ap[ad];
   const { st, live, metar, tafW, taf, plan } = wxFor(ad, w, extra);
   return `<div class="adpop"><b>${esc(ad)}</b> ${esc(a?.[2] || '')} <small>${esc(role)}</small>
     ${metar ? `<div class="mono"><b>METAR</b> ${esc(metar)}${live?.metar ? ' <small>(en ligne)</small>' : ''}</div>` : ''}
-    ${tafW ? `<div class="mono"><b>TAF utile</b> ${esc(tafW)}</div>` : taf ? `<div class="mono"><b>TAF</b> ${esc(taf)}${live?.taf ? ' <small>(en ligne)</small>' : ''}</div>` : '<div class="mono">TAF non trouvé</div>'}
+    ${(() => { const full = live?.taf || brief.wxAll?.[ad]?.taf || taf; if (full && extra.pass) return `<div class="mono"><b>TAF</b> ${tafMark(full, extra.pass)}${live?.taf ? ' <small>(en ligne)</small>' : ''}</div>`; return tafW ? `<div class="mono"><b>TAF utile</b> ${esc(tafW)}</div>` : taf ? `<div class="mono"><b>TAF</b> ${esc(taf)}</div>` : ''; })()}
     <div><b>Piste</b> : ${plan?.rwy ? `<b class="qfu">${esc(plan.rwy)}</b> <small>(${plan.src === 'ATIS' ? 'ATIS' : plan.src === 'OFP' ? 'OFP' : plan.src === 'notam' ? 'RWY ' + esc(plan.ofpClosed) + ' fermée NOTAM' : plan.src === 'vent' ? 'vent ' + esc(plan.windTxt) : 'vent faible'})</small>${rlenOf(ad, plan) ? ` · <b>${rlenOf(ad, plan).toLocaleString('fr-FR')} m</b>` : ''}` : ''}${plan?.wind ? ` · ${esc(plan.wind)} possible` : ''}</div>
     ${plan?.apch ? `<div><b>Approche</b> : ${esc(plan.apch)}</div><div><small>${plan.minima.map(esc).join('<br>')}</small></div>` : ''}
     ${a ? `<div><small>Altitude ${a[4]} ft · pistes ${a[5].filter((r, i) => i % 2 === 0).map((r) => esc(r[0])).join(', ')}</small></div>` : ''}
@@ -132,8 +147,9 @@ function adMarker(P, ad, role, html, color, w = null, extra = {}, layer = P.laye
   if (!a) return;
   const plan = wxFor(ad, w, extra).plan;
   const rwy = plan?.rwy ? `${apchShort(plan.apch)} ${plan.rwy}`.trim() : '';
-  L.marker([a[0], a[1]], { icon: L.divIcon({ className: 'adl', iconSize: [84, 44], iconAnchor: [42, 22],
-    html: `<b>${esc(ad)}</b><span class="dot" style="background:${color};width:${size}px;height:${size}px"></span><small>${rwy ? esc(rwy) : '&nbsp;'}</small>` }) })
+  const len = plan?.rwy ? rlenOf(ad, plan) : null;
+  L.marker([a[0], a[1]], { icon: L.divIcon({ className: 'adl', iconSize: [90, 58], iconAnchor: [45, 22],
+    html: `<b>${esc(ad)}</b><span class="dot" style="background:${color};width:${size}px;height:${size}px"></span><small>${rwy ? esc(rwy) : '&nbsp;'}</small>${len ? `<em>${len.toLocaleString('fr-FR')} m</em>` : ''}` }) })
     .bindPopup(html, { maxWidth: 320 }).addTo(layer);
 }
 // Logons CPDLC par FIR : table saisie dans Réglages (d'après le manuel de route), une ligne « FIR LOGON ».
@@ -200,7 +216,7 @@ function drawStatic(P) {
       .bindTooltip(`${p.id} · ≈ ${Z(t0 + times[i] * MIN)}`, { permanent: map.getZoom() >= 6, direction: 'right', className: 'wp-tip' }).addTo(layers.route);
   });
 
-  // Terrains autorisés A320 (Management Outstations) : météo seulement à moins de 100 NM de la route.
+  // Terrains autorisés A320 (Management Outstations) : météo jusqu'à 200 NM de la route.
   const total = times[times.length - 1];
   const samples = [];
   for (let m = 0; m <= total; m += 2) samples.push(L.latLng(...posAt(leg, times, m)));
@@ -210,10 +226,12 @@ function drawStatic(P) {
     const a = data.ap[o.icao];
     if (!a || main.has(o.icao)) continue;
     const d = distRoute(a[0], a[1], samples);
+    const here = L.latLng(a[0], a[1]); let bi = 0, bd = Infinity; samples.forEach((q, k) => { const x = here.distanceTo(q); if (x < bd) { bd = x; bi = k; } });
+    const pass = t0 + bi * 2 * MIN;
     const near = d <= NM100;
     if (near) P.near.push(o.icao);
-    const popup = near ? adPopup(o.icao, `${o.dest} · ${Math.round(d)} NM de la route`, null)
-      : `<div class="adpop"><b>${esc(o.icao)}</b> ${esc(o.city || a[2])} <small>${esc(o.dest)}</small><div><small>${Math.round(d)} NM de la route : météo non chargée (plus de 100 NM)</small></div>${docsByAd[o.icao]?.length ? `<div>${docsByAd[o.icao].map((x) => (x.gid ? `<button class="link" data-gopen="${esc(x.gid)}">☁ ${esc(x.type)}</button>` : `<button class="link" data-open="${esc(x.id)}">📄 ${esc(x.type)}</button>`)).join(' ')}</div>` : ''}</div>`;
+    const popup = near ? adPopup(o.icao, `${o.dest} · ${Math.round(d)} NM de la route · passage ≈ ${Z(pass)}`, null, { pass })
+      : `<div class="adpop"><b>${esc(o.icao)}</b> ${esc(o.city || a[2])} <small>${esc(o.dest)}</small><div><small>${Math.round(d)} NM de la route : météo non chargée (plus de 200 NM)</small></div>${docsByAd[o.icao]?.length ? `<div>${docsByAd[o.icao].map((x) => (x.gid ? `<button class="link" data-gopen="${esc(x.gid)}">☁ ${esc(x.type)}</button>` : `<button class="link" data-open="${esc(x.id)}">📄 ${esc(x.type)}</button>`)).join(' ')}</div>` : ''}</div>`;
     if (near) adMarker(P, o.icao, 'A320', popup, '#9be7a1', null, {}, layers.auth, 8);
     else L.circleMarker([a[0], a[1]], { radius: 3, color: '#cfd8dc', weight: 1, fillColor: '#90a4ae', fillOpacity: 0.7 })
       .bindPopup(popup, { maxWidth: 320 }).bindTooltip(o.icao, { direction: 'right', className: 'ad-tip' }).addTo(layers.auth);
@@ -221,8 +239,8 @@ function drawStatic(P) {
 
   // Terrains du dossier
   const W = brief.wxByLeg?.[leg.flight] || {};
-  adMarker(P, leg.dep, 'départ', adPopup(leg.dep, 'départ', W.dep), '#1fa84f', W.dep);
-  adMarker(P, leg.dest, 'arrivée', adPopup(leg.dest, 'arrivée', W.dest), '#1fa84f', W.dest);
+  adMarker(P, leg.dep, 'départ', adPopup(leg.dep, 'départ', W.dep, { pass: t0 }), '#1fa84f', W.dep);
+  adMarker(P, leg.dest, 'arrivée', adPopup(leg.dest, 'arrivée', W.dest, { pass: t0 + total * MIN }), '#1fa84f', W.dest);
   if (W.altn) adMarker(P, W.altn.ad, 'ALTN', adPopup(W.altn.ad, 'ALTN', W.altn), '#f29900', W.altn);
   if (W.era) adMarker(P, W.era.ad, 'ERA', adPopup(W.era.ad, 'ERA', W.era), '#f29900', W.era);
   for (const r of brief.enroute?.[leg.flight]?.rows || []) if (!r.role) adMarker(P, r.ad, 'en route', adPopup(r.ad, `en route · ≈ ${Z(r.pass)}`, null, r), '#28a8ff', null, r, P.layers.ads, 10);
@@ -326,8 +344,8 @@ function drawSun(P) {
     return w ? `<div class="sun-hint">${lab} en vol pour un décollage entre <b>${Z(w[0])}</b> et <b>${Z(w[1])}</b></div>` : '';
   };
   // Quatre heures, rien d'autre : aube (premières lueurs), lever (disque visible), coucher (disque disparaît), nuit noire.
-  const cell = (k, m) => `<div class="sun-c"><small>${k}</small><b>${m == null ? '—' : Z(t0 + m * MIN)}</b></div>`;
-  P.el.querySelector('.if-sun-res').innerHTML = `<div class="sun-4">${cell('Aube', r ? r.m - tw(r) : null)}${cell('Lever', r ? r.m : null)}${cell('Coucher', st ? st.m : null)}${cell('Nuit noire', st ? st.m + tw(st) : null)}</div>`;
+  const hz = (m) => (m == null ? '--:--' : Z(t0 + m * MIN).replace(/Z$/, ''));
+  P.el.querySelector('.if-sun-res').innerHTML = `<span>${hz(r ? r.m - tw(r) : null)}<i>↗</i>${hz(r ? r.m : null)}</span><span class="sun-ic">☀︎</span><span>${hz(st ? st.m : null)}<i>↘</i>${hz(st ? st.m + tw(st) : null)} Z</span>`;
   // Points de lever / coucher sur la carte (seulement s'ils ont lieu en vol).
   const lay = P.layers.sun || (P.layers.sun = L.layerGroup().addTo(P.map));
   lay.clearLayers();
@@ -346,9 +364,8 @@ function buildPanel(leg, i, n) {
   const el = document.createElement('div');
   el.className = 'if-panel';
   el.innerHTML = `<div class="legh">${n > 1 ? (i === 0 ? 'ALLER' : i === n - 1 ? 'RETOUR' : 'LEG ' + (i + 1)) + ' · ' : ''}${esc(leg.flight)} · ${esc(leg.dep)} → ${esc(leg.dest)}</div>
-    <div class="if-sun ppv"><div class="sun-top"><b>SOLEIL</b><label>Décollage <b class="sun-to-v"></b></label></div>
-      <input class="sun-to" type="range" min="-360" max="360" step="5" value="0">
-      <div class="if-sun-res"></div></div>
+    <details class="if-sun2"><summary class="if-sun-res"></summary>
+      <div class="sun-body"><label>Décollage <b class="sun-to-v"></b></label><input class="sun-to" type="range" min="-360" max="360" step="5" value="0"></div></details>
     <div class="if-views"><button data-view="map" class="active">Carte</button>${CHARTS.map(([k, t]) => `<button data-view="${k}">${k === 'euroc' ? 'EUROC' : k === 'vprof' ? 'Coupe verticale' : t}</button>`).join('')}</div>
     <div class="if-view" data-v="map"><div class="if-bar"><label>Décollage (Z) <input class="if-to" type="time"></label>
       <button class="small if-live" title="Position estimée à l'heure actuelle (décollage + temps du log de nav)">⏱ Maintenant</button>

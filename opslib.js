@@ -1,7 +1,7 @@
 // Onglet OpsLib : les manuels rangés par rubrique (Manex A / B / C Transavia, autres manuels TO),
 // des « Bureaux » où l'on dépose les pages utiles, une recherche plein texte avec filtres et la visionneuse.
 // Tout est lu sur l'appareil (documents synchronisés ou importés dans la Bibliothèque) : fonctionne hors ligne.
-import * as db from './db.js?v=0.12.4';
+import * as db from './db.js?v=0.12.6';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
