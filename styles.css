@@ -813,3 +813,16 @@ details.if-sun2 .sun-hint { font-size:15px; padding:5px 0; }
 .wc-in.wc-lim-in { width:72px; font-size:30px; padding:4px 6px; border:2px solid #555; border-radius:10px; }
 @media (max-width:600px) { .wc-limits label { font-size:16px; gap:6px; } .wc-in.wc-lim-in { width:60px; font-size:26px; } .wc-rwyline { font-size:26px; margin-top:0; } }
 @media (max-width:600px) { .wc-limits label { white-space:nowrap; font-size:15px; gap:4px; } .wc-limits { gap:4px; } .wc-in.wc-lim-in { width:54px; } }
+/* v0.12.10 : vents max autorisés encore plus gros (iPad et iPhone) */
+.wc-list { font-size:34px; line-height:1.25; } .wc-list li.cur { font-size:38px; }
+.wc-lh { font-size:16px; }
+body:has(.wc-pre:not([hidden])) .wc-dial { width:min(100%, calc(100vh - 520px)); }
+@media (max-width:600px) { .wc-list { font-size:28px; line-height:1.22; } .wc-list li.cur { font-size:31px; } .wc-lh { font-size:14px; } body:has(.wc-pre:not([hidden])) .wc-dial { width:100%; } }
+@media (min-width:601px) {
+  .wc { max-width:900px; display:grid; grid-template-columns:auto 1fr; grid-template-areas:"list read" "list dial" "list rwy" "lim lim"; column-gap:24px; }
+  .wc-top { display:contents; }
+  .wc-top > div:first-child { grid-area:list; align-self:center; }
+  .wc-read { grid-area:read; } .wc-dial { grid-area:dial; margin:0 auto; } .wc-rwyline { grid-area:rwy; } .wc-limits { grid-area:lim; }
+  .wc-list { font-size:40px; } .wc-list li.cur { font-size:44px; } .wc-lh { font-size:17px; }
+  body:has(.wc-pre:not([hidden])) .wc-dial { width:min(100%, calc(100vh - 370px)); }
+}
