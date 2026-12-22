@@ -826,3 +826,4 @@ body:has(.wc-pre:not([hidden])) .wc-dial { width:min(100%, calc(100vh - 520px));
   .wc-list { font-size:40px; } .wc-list li.cur { font-size:44px; } .wc-lh { font-size:17px; }
   body:has(.wc-pre:not([hidden])) .wc-dial { width:min(100%, calc(100vh - 370px)); }
 }
+.tile .fcond { display:block; font-weight:700; white-space:nowrap; }
