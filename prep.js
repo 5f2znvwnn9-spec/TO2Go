@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.12.11';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.12.11';
-import { abeam } from './airports.js?v=0.12.11';
-import { rwyPlan } from './rwy.js?v=0.12.11';
+import * as AB from './aviobook.js?v=0.12.12';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.12.12';
+import { abeam } from './airports.js?v=0.12.12';
+import { rwyPlan, rwyLines } from './rwy.js?v=0.12.12';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -159,7 +159,13 @@ export function notamLine(n) {
   const parts = [];
   const closed = /\b(CLSD|CLOSED|CLOSURES?)\b/.test(b);
   const rwyC = uniq(n.body.split('\n').flatMap((ln) => [...ln.matchAll(/\bRWY ?(\d{2}[LRC]?\/\d{2}[LRC]?)(?: AND (?:RWY )?(\d{2}[LRC]?\/\d{2}[LRC]?))? (?:CLSD|CLOSED)\b|\bCLOSURES?\s*:?\s*-?\s*RWY ?(\d{2}[LRC]?\/\d{2}[LRC]?)/g)].flatMap((m) => [m[1], m[2], m[3]].filter(Boolean))).concat([...n.body.matchAll(/\bCLOSURES?\s*:?\s*\n\s*-?\s*RWY ?(\d{2}[LRC]?\/\d{2}[LRC]?)\s*\n/g)].map((m) => m[1])));
-  if (!sidC0(b) && rwyC.length && !/DUE TO THE CLOSURE OF RWY/.test(b)) parts.push(`**RWY ${rwyC.join(', ')} fermée**`);
+  if (!sidC0(b) && rwyC.length && !/DUE TO THE CLOSURE OF RWY/.test(b)) {
+    // Notes de travaux : la fermeture ne vaut que pour une phase, ou jusqu'à une fin estimée.
+    const i = b.search(/\bRWY ?\d{2}[LRC]?\/\d{2}[LRC]? (?:CLSD|CLOSED)\b/);
+    const ph = n.company && n.to == null && i > 0 ? [...b.slice(0, i).matchAll(/\bPHASE (\d+)\b/g)].pop()?.[1] : null;
+    const end = n.company && n.to == null ? /\bEST END (\d{1,2} [A-Z]{3})\b/.exec(b)?.[1] : null;
+    parts.push(`**RWY ${rwyC.join(', ')} fermée**${ph ? ` en phase ${ph}` : end ? `, fin prévue ${end}` : ''}`);
+  }
   const twy = /\b(TWYS?|TXL|TAXILANE)\b([^.]{0,160})/.exec(b);
   const twyL = twy && list(twy[2]);
   if (closed && twyL) parts.push(`TWY ${twyL} fermé(s)`);
@@ -324,7 +330,7 @@ function buildTem(legs, wxByLeg, notams) {
     const taxi = (ad, t) => (notams[ad]?.list || []).filter((n) => isTaxi(n.body) && activeAt(n, t - H, t + H)).sort((a, b) => a.company - b.company);
     const tdep = taxi(leg.dep, etot);
     if (tdep.length) add('modéré', `Roulage ${city(leg.dep)} : fermetures`, tdep.slice(0, 3).map((n) => `NOTAM ${n.id} : ${nl(n, 150)}`).join(' · '),
-      `Préparer le roulage vers RWY ${leg.depRwy || '?'} avec la carte du jour ; demander le guidage au contrôle sol.`);
+      `Préparer le roulage vers RWY ${wxByLeg[leg.flight]?.dep?.plan?.rwy || leg.depRwy || '?'} avec la carte du jour ; demander le guidage au contrôle sol.`);
     // Approche destination
     if (dest) {
       const becmg = dest.groups.find((g) => g.kind === 'BECMG' && g.wx.some((x) => /KT$/.test(x)));
@@ -336,7 +342,7 @@ function buildTem(legs, wxByLeg, notams) {
       if (dest.tafWin) why.push(`TAF ${dest.tafWin}`);
       if (proc.length) why.push(proc.slice(0, 2).map((n) => `${nl(n, 100)} (${n.id})`).join(' ; '));
       add(lvl, `Approche ${city(leg.dest)}${becmg ? ', vent qui tourne' : ''}`, why.join('. ') + '.',
-        `Prévoir la RWY ${leg.arrRwy || '?'}${leg.star ? ' via ' + leg.star : ''} et revérifier le vent à l'approche. Minima : IAC du jour.`);
+        `Prévoir la RWY ${dest.plan?.rwy || leg.arrRwy || '?'}${leg.star ? ' via ' + leg.star : ''} et revérifier le vent à l'approche. Minima : IAC du jour.`);
     }
     // Roulage à l'arrivée
     const tarr = taxi(leg.dest, eta);
@@ -474,7 +480,8 @@ export function fuelChoice(leg, W, notams = {}, tafs = {}, planFn = null) {
   if (altBad.length && !altDone && !(altTs && altBad.length === 1)) T(destBad.length ? 'élevé' : 'modéré', `Dégagement ${leg.altn} lui aussi dégradé (${altBad.map((k) => altn.hz.get(k).toLowerCase()).join(', ')})`, destBad.length ? 'Même masse d\'air que la destination : envisager un dégagement plus éloigné et le carburant qui va avec (nouvel OFP).' : 'Vérifier les minima de planification du dégagement.', 0);
   // Orly : travaux et approches TEMPO sont déjà dans l'OFP, le briefing PPV n'ajoute rien (Malte, Djerba, Lisbonne, Monastir).
   const eta = leg.eta ?? leg.sta;
-  const rwyN = (notams[leg.dest]?.list || []).filter((n) => /RWY[^·]*ferm|approches TEMPO|ILS[^·]*(hors service|U\/S|indispon)/i.test(n.line?.txt || n.fr || '') && (!eta || activeAt(n, eta - H, eta + H)));
+  const rwyOk = new Set(rwyLines(leg.dest, notams[leg.dest]?.list, eta ? eta - H : null, eta ? eta + H : null));
+  const rwyN = (notams[leg.dest]?.list || []).filter((n) => rwyOk.has(n.line?.txt || '') && /RWY[^·]*ferm|approches TEMPO|ILS[^·]*(hors service|U\/S|indispon)/i.test(n.line?.txt || n.fr || '') && (!eta || activeAt(n, eta - H, eta + H)));
   if (rwyN.length) T('modéré', `Configuration réduite à ${leg.dest}`, `${uniq(rwyN.map((n) => (n.line?.txt || n.fr).replace(/\*\*/g, '').split(' · ')[0])).slice(0, 2).join(' ; ')} : guidage radar et trajectoire plus longs${leg.dest === 'LFPO' ? '' : ', prévoir 5 min'}.`, leg.dest === 'LFPO' ? 0 : kgMin(5));
   if (leg.turnMin != null && leg.turnMin <= 40) T('faible', `Escale courte à ${leg.dest} (${leg.turnMin} min)`, 'Le carburant du retour se décide avant le départ : avoir le chiffre en tête dès l\'arrivée.', 0);
   if (f.tankering) T('faible', 'Tankering prévu par l\'OFP', `${f.tankering} kg déjà inclus dans l'OFP.`, 0);
@@ -622,9 +629,8 @@ export function buildPreparation(dossiers, opts = {}) {
   for (const v of Object.values(notams)) v.list.sort((a, b) => weight(b) - weight(a));
   const notamsSorted = Object.fromEntries(Object.entries(notams).sort(([, a], [, b]) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role)));
 
-  const linesOf = (ad) => (notams[ad]?.list || []).map((n) => n.line.txt);
-  const plan = (ad, ofpRwy, wxText, cat, arr = true) => rwyPlan(ad, { ofpRwy, wxText, cat, lines: linesOf(ad), ap: opts.ap, arr });
-  for (const v of Object.values(wxByLeg)) for (const x of Object.values(v)) if (x) x.plan = plan(x.ad, x.rwy, x.tafWin || x.metar, x.cat || [], x.role !== 'Départ');
+  const plan = (ad, ofpRwy, wxText, cat, arr = true, a = t0, b = t1) => rwyPlan(ad, { ofpRwy, wxText, cat, lines: rwyLines(ad, notams[ad]?.list, a, b), ap: opts.ap, arr });
+  for (const v of Object.values(wxByLeg)) for (const x of Object.values(v)) if (x) x.plan = plan(x.ad, x.rwy, x.tafWin || x.metar, x.cat || [], x.role !== 'Départ', x.from ?? t0, x.to ?? t1);
   const tem = buildTem(all, wxByLeg, notams);
   const fuel = Object.fromEntries(all.map((l) => [l.flight, l.partial
     ? { mini: null, proposed: null, lines: [`OFP du ${l.flight} non chargé : bloc prévu ${l.fuel?.block ? l.fuel.block.toLocaleString('fr-FR') + ' kg' : 'non trouvé'} (dossier aller). Charger son dossier pour le calcul.`] }

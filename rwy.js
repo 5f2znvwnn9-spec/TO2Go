@@ -36,6 +36,28 @@ function noArrival(lines) {
   return out;
 }
 
+// Orly : pistes par configuration (Wissam, 22/12/2026 : 06/24 rouverte, la 02/20 ne sert plus).
+// Face à l'ouest : décollage 24, atterrissage 25. Face à l'est : décollage 07, atterrissage 06.
+const ORLY = { W: { dep: '24', arr: '25' }, E: { dep: '07', arr: '06' } };
+const orlySide = (r) => (+String(r).slice(0, 2) >= 18 ? 'W' : 'E');
+
+// Lignes NOTAM utiles au choix de piste entre a et b (ms UTC). À Orly, une fermeture ne compte que si elle est active
+// au créneau : les notes compagnie sans date de fin (AOI des travaux, par phases) restent au dossier après la réouverture.
+export function rwyLines(ad, list, a = null, b = a) {
+  return (list || []).filter((n) => {
+    const t = n.line?.txt || '';
+    if (ad !== 'LFPO' || !/RWY [^·]*fermée|approches suspendues/.test(t)) return true;
+    if (n.company && n.to == null) return false;
+    if (a == null) return true;
+    if ((n.from != null && n.from > b) || (n.to != null && n.to < a)) return false;
+    const d = /^(\d\d):(\d\d)-(\d\d):(\d\d)Z$/.exec(n.daily || '');
+    if (!d) return true;
+    const s = +d[1] * 60 + +d[2], e = +d[3] * 60 + +d[4], len = (e - s + 1440) % 1440 || 1440;
+    const at = new Date(a), m = at.getUTCHours() * 60 + at.getUTCMinutes();
+    return (m - s + 1440) % 1440 <= len || (s - m + 1440) % 1440 <= (b - a) / 60e3;
+  }).map((n) => n.line?.txt || '');
+}
+
 export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], ap = null, arr = true } = {}) {
   const rwys = (ap?.[ad]?.[5] || []).filter(([id]) => /^\d{2}[LRC]?$/.test(id));
   const closed = closedRwys(lines);
@@ -58,6 +80,17 @@ export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], 
     const c3 = cat.find((c) => /CAT III/.test(c));
     const pref = c3 && open.find(([id]) => new RegExp(`\\b${id}\\b`).test(c3));
     rwy = (pref || [...open].sort((a, b) => b[2] - a[2])[0])[0]; src = 'vent faible';
+  }
+  // Orly : le sens vient de l'OFP (sauf plus de 5 kt arrière), sinon du vent, sinon ouest ; la paire donne la piste.
+  if (ad === 'LFPO') {
+    const back = (s) => { const r = rwys.find(([id]) => id === ORLY[s].arr); return r && w && w.dir != null ? -hw(w.dir, w.gust || w.kt, r[1]) : 0; };
+    let side = ofpRwy ? orlySide(ofpRwy) : 'W';
+    if (back(side) > (ofpRwy ? 5 : 2)) side = side === 'W' ? 'E' : 'W';
+    const r = ORLY[side][arr ? 'arr' : 'dep'];
+    if (!closed.has(r)) {
+      src = r === ofpRwy ? 'OFP' : 'orly';
+      rwy = r; wind = null;
+    }
   }
   if (!rwy) return { lens: Object.fromEntries(rwys.map(([id, , ft]) => [id, ft ? Math.round(ft * 0.3048 / 10) * 10 : null])), rwy: null, src: null, apch: null, minima: [] };
   const num = rwy.replace(/[LRC]$/, '');
@@ -85,7 +118,7 @@ export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], 
   const tl = hwR != null && hwR < -1 ? Math.round(-hwR) : null;
   const len = lenFt ? Math.round(lenFt * 0.3048 / 10) * 10 : null;
   const xw = w && w.dir != null && hdgR != null ? Math.round(Math.abs((w.gust || w.kt) * Math.sin(((w.dir - hdgR) * Math.PI) / 180))) : null;
-  return { lens, rwy, xw, src: ofpRwy && closed.has(ofpRwy) ? 'notam' : src, ofpClosed: ofpRwy && closed.has(ofpRwy) ? ofpRwy : null, len, tl, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
+  return { lens, rwy, xw, src: ofpRwy && closed.has(ofpRwy) && src !== 'orly' ? 'notam' : src, ofpClosed: ofpRwy && closed.has(ofpRwy) && src !== 'orly' ? ofpRwy : null, len, tl, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
 }
 
 // ---------------------------------------------------------------- ATIS collé (prioritaire sur la piste calculée)
@@ -111,7 +144,10 @@ export function withAtis(ad, plan, dep = false) {
   const r = atisRwy(a.txt);
   const first = (x) => (x ? String(x).split(/\s*(?:AND|\/|,)\s*/)[0].trim() : null);
   const apchRwy = r.apch ? r.apch.split(' ')[1] : null;
-  const rwy = dep ? first(r.dep) || first(r.any) : apchRwy || first(r.arr) || first(r.any);
+  let rwy = dep ? first(r.dep) || first(r.any) : apchRwy || first(r.arr) || first(r.any);
+  // Orly : un ATIS qui ne donne que l'autre piste de la paire suffit (ARR 25 -> DEP 24).
+  const other = dep ? apchRwy || first(r.arr) : first(r.dep);
+  if (!rwy && ad === 'LFPO' && other) rwy = ORLY[orlySide(other)][dep ? 'dep' : 'arr'];
   if (!rwy) return plan;
   const out = { ...(plan || {}), rwy, src: 'ATIS', ofpClosed: null, wind: null };
   out.len = plan?.lens?.[rwy] ?? (plan?.rwy === rwy ? plan.len : null);

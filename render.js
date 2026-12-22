@@ -1,8 +1,8 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.12.11';
-import { atisRwy, withAtis } from './rwy.js?v=0.12.11';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.12.12';
+import { atisRwy, withAtis } from './rwy.js?v=0.12.12';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -69,7 +69,7 @@ function atisBar(ads) {
 const atisLink = (ad) => (ad ? `<a class="atis" href="https://atis.guru/atis/${encodeURIComponent(ad)}" target="_blank" rel="noopener">ATIS ${esc(ad)}</a>` : '');
 function planCell(p, { dep = false, proc = null } = {}) {
   if (!p?.rwy) return NF;
-  const src = p.src === 'ATIS' ? 'ATIS' : p.src === 'OFP' ? 'OFP' : p.src === 'notam' ? `RWY ${esc(p.ofpClosed)} OFP indisponible NOTAM` : p.src === 'vent' ? `vent ${esc(p.windTxt)}` : 'vent faible, piste principale';
+  const src = p.src === 'ATIS' ? 'ATIS' : p.src === 'OFP' ? 'OFP' : p.src === 'notam' ? `RWY ${esc(p.ofpClosed)} OFP indisponible NOTAM` : p.src === 'orly' ? 'configuration Orly' : p.src === 'vent' ? `vent ${esc(p.windTxt)}` : 'vent faible, piste principale';
   const alt = p.wind ? `<div class="muted">vent ${esc(p.windTxt)} : RWY ${esc(p.wind)} possible</div>` : '';
   if (dep) return `<b class="qfu">${esc(p.rwy)}</b> <small>(${src})</small>${proc ? ` · ${esc(proc)}` : ''}${rlen(p)}${alt}`;
   return `<b class="qfu">${esc(`${apchShort(p.apch)} ${p.rwy}`.trim())}</b> <small>(${src})</small> · <b>${esc(p.apch)}</b>${proc ? ` <small>via ${esc(proc)}</small>` : ''}${rlen(p)}${alt}<div class="mins">${p.minima.map(esc).join('<br>')}</div>`;
@@ -296,7 +296,7 @@ export function renderPrep(b, adName = (x) => x) {
     const block = f.proposed || F.block;
     const dp = withAtis(l.dest, dest?.plan);
     const appr = dp?.rwy ? `${apchShort(dp.apch) || ''}${dp.rwy}` : l.arrRwy ? `RWY ${l.arrRwy}` : null;
-    const depRwyF = withAtis(l.dep, { rwy: l.depRwy }, true)?.rwy || l.depRwy;
+    const depRwyF = withAtis(l.dep, dep?.plan || { rwy: l.depRwy }, true)?.rwy || l.depRwy;
     const ff = l.ffFactor != null ? (Math.round((parseFloat(l.ffFactor) - 1) * 10) / 10).toFixed(1) : null;
     return `<div class="legh">${esc(l.flight)} · ${esc(l.dep)} → ${esc(l.dest)}</div><div class="mcdus">
       ${mcdu('INIT', [
