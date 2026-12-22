@@ -73,8 +73,8 @@ function shell() {
     <div class="wc-dial">${roseSvg()}</div>
     <div class="wc-rwyline"><span>QFU <b class="wc-rwyv"></b>°</span></div>
     <div class="wc-limits">
-      <label>Crosswind max <input type="number" inputmode="numeric" class="wc-in" data-k="xw" min="0" max="60"> kt</label>
-      <label>Tailwind max <input type="number" inputmode="numeric" class="wc-in" data-k="tw" min="0" max="30"> kt</label>
+      <label>XWind max <input type="number" inputmode="numeric" class="wc-in wc-lim-in" data-k="xw" min="0" max="60"></label>
+      <label>TL max <input type="number" inputmode="numeric" class="wc-in wc-lim-in" data-k="tw" min="0" max="30"></label>
     </div>
   </div>
   </div>
