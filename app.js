@@ -1,20 +1,20 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.6';
-import * as thumbs from './thumbs.js?v=0.12.6';
-import * as db from './db.js?v=0.12.6';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.12.6';
-import { isAvioBook } from './aviobook.js?v=0.12.6';
-import { buildPreparation } from './prep.js?v=0.12.6';
-import { renderPrep } from './render.js?v=0.12.6';
-import { openInflight } from './inflight.js?v=0.12.6';
-import * as drive from './drive.js?v=0.12.6';
-import * as sync from './sync.js?v=0.12.6';
-import { openViewer } from './viewer.js?v=0.12.6';
-import * as opslib from './opslib.js?v=0.12.6';
-import { openTools } from './tools.js?v=0.12.6';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.8';
+import * as thumbs from './thumbs.js?v=0.12.8';
+import * as db from './db.js?v=0.12.8';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.12.8';
+import { isAvioBook } from './aviobook.js?v=0.12.8';
+import { buildPreparation } from './prep.js?v=0.12.8';
+import { renderPrep } from './render.js?v=0.12.8';
+import { openInflight } from './inflight.js?v=0.12.8';
+import * as drive from './drive.js?v=0.12.8';
+import * as sync from './sync.js?v=0.12.8';
+import { openViewer } from './viewer.js?v=0.12.8';
+import * as opslib from './opslib.js?v=0.12.8';
+import { openTools } from './tools.js?v=0.12.8';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.12.6';
+export const APP_VERSION = '0.12.8';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -773,6 +773,7 @@ function lastSyncText() {
   } catch { return ''; }
 }
 syncState(lastSyncText());
+window.addEventListener('to2go-syncstate', () => { if (!sync.isRunning()) syncState(lastSyncText()); });
 async function runSync({ interactive = false, only } = {}) {
   if (sync.isRunning()) return;
   if (!navigator.onLine) { if (interactive) syncState('Pas de réseau : la synchro se fera au retour du réseau. Tout ce qui est déjà sur l\'appareil reste consultable.'); return; }

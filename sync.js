@@ -4,8 +4,8 @@
 //   Fiche info   <- « 04 Fiches »
 // Seuls les fichiers nouveaux ou modifiés sur le Drive sont téléchargés ; un fichier supprimé du Drive
 // est retiré de l'appareil (uniquement ceux venus de la synchro, jamais les imports manuels).
-import * as drive from './drive.js?v=0.12.6';
-import * as db from './db.js?v=0.12.6';
+import * as drive from './drive.js?v=0.12.8';
+import * as db from './db.js?v=0.12.8';
 
 export const DEFAULT_SETS = {
   mrc: '02 Lido',
@@ -74,13 +74,13 @@ async function run({ onStep, pdfToText, confirmBig, only }) {
         const bare = name.replace(/^\d+\s+/, '').toLowerCase();
         const segs = f.path[0]?.toLowerCase() === bare && f.path.length > 1 ? f.path.slice(1) : f.path;
         const folder = segs[0] || (kind === 'fiche' ? 'Divers' : name.replace(/^\d+\s+/, ''));
-        want.push({ f, kind, source: kind === 'library' ? source : undefined, folder, sync: `${source}:${name}` });
+        want.push({ f, kind, source: kind === 'library' ? source : undefined, folder, sub: segs.slice(1).join('/'), sync: `${source}:${name}` });
       }
     }
   }
   const local = (await db.listDocs()).filter((d) => d.sync && only.includes(d.kind));
   const byKey = new Map(local.map((d) => [d.id, d]));
-  const todo = want.filter((w) => { const d = byKey.get(docId(w)); return !d || d.driveMod !== w.f.modified || d.folder !== w.folder; });
+  const todo = want.filter((w) => { const d = byKey.get(docId(w)); return !d || d.driveMod !== w.f.modified || d.folder !== w.folder || (d.sub ?? null) !== w.sub; });
   const bytes = todo.reduce((a, w) => a + (w.f.size || 0), 0);
   if (bytes > 500e6 && confirmBig && !(await confirmBig(bytes, todo.length))) throw new Error('Synchronisation annulée.');
   navigator.storage?.persist?.().catch(() => {});
@@ -92,7 +92,7 @@ async function run({ onStep, pdfToText, confirmBig, only }) {
     onStep(`${i}/${todo.length} · ${w.f.name}`);
     try {
       const old = byKey.get(docId(w));
-      if (old && old.driveMod === w.f.modified) { await db.updateMeta({ ...old, folder: w.folder }); continue; }
+      if (old && old.driveMod === w.f.modified) { await db.updateMeta({ ...old, folder: w.folder, sub: w.sub }); continue; }
       const blob = await drive.getBlob(w.f);
       const isPdf = blob.type === 'application/pdf' || /\.pdf$/i.test(w.f.name) || /google-apps/.test(w.f.mimeType);
       const name = /google-apps/.test(w.f.mimeType) ? `${w.f.name}.pdf` : w.f.name;
@@ -104,7 +104,7 @@ async function run({ onStep, pdfToText, confirmBig, only }) {
         pages = [/html/.test(blob.type) || /\.html?$/i.test(name) ? new DOMParser().parseFromString(raw, 'text/html').body.textContent : raw];
       }
       if (old) await db.deleteDoc(old.id);
-      await db.addDoc({ id: docId(w), kind: w.kind, ...(w.source ? { source: w.source } : {}), folder: w.folder, name, size: file.size, pages: pages.length, added: Date.now(), driveId: w.f.id, driveMod: w.f.modified, sync: w.sync }, file, pages);
+      await db.addDoc({ id: docId(w), kind: w.kind, ...(w.source ? { source: w.source } : {}), folder: w.folder, sub: w.sub, name, size: file.size, pages: pages.length, added: Date.now(), driveId: w.f.id, driveMod: w.f.modified, sync: w.sync }, file, pages);
       if (old) rep.updated++; else rep.added++;
     } catch (err) { rep.errors.push(`${w.f.name} : ${err.message}`); }
   }

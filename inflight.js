@@ -1,15 +1,15 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.6';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.6';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.8';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.8';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan, withAtis } from './rwy.js?v=0.12.6';
+import { rwyPlan, withAtis } from './rwy.js?v=0.12.8';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -325,8 +325,8 @@ function drawSun(P) {
   const r = near(rises), st = near(sets);
   const tw = (ev) => (Math.abs(ev.la) >= 30 ? 30 : 15);
   const where = (m) => {
-    if (m <= 0) return `<b>au sol ${esc(leg.dep)}</b> · avant le décollage`;
-    if (m >= total) return `<b>au sol ${esc(leg.dest)}</b> · après l'atterrissage`;
+    if (m <= 0) return `au sol ${esc(leg.dep)}`;
+    if (m >= total) return `au sol ${esc(leg.dest)}`;
     const [la, lo] = posAt(leg, times, m);
     const here = L.latLng(la, lo);
     let best = null;
@@ -341,11 +341,14 @@ function drawSun(P) {
     const ev = kind === 'rises' ? r : st;
     if (ev && ev.m > 0 && ev.m < total) return '';
     const w = inFlightWindow(P, kind);
-    return w ? `<div class="sun-hint">${lab} en vol pour un décollage entre <b>${Z(w[0])}</b> et <b>${Z(w[1])}</b></div>` : '';
+    return w && w[1] - w[0] >= 15 * MIN ? `<div class="sun-hint">${lab} en vol pour un décollage entre <b>${Z(w[0])}</b> et <b>${Z(w[1])}</b></div>` : '';
   };
   // Quatre heures, rien d'autre : aube (premières lueurs), lever (disque visible), coucher (disque disparaît), nuit noire.
   const hz = (m) => (m == null ? '--:--' : Z(t0 + m * MIN).replace(/Z$/, ''));
   P.el.querySelector('.if-sun-res').innerHTML = `<span>${hz(r ? r.m - tw(r) : null)}<i>↗</i>${hz(r ? r.m : null)}</span><span class="sun-ic">☀︎</span><span>${hz(st ? st.m : null)}<i>↘</i>${hz(st ? st.m + tw(st) : null)} Z</span>`;
+  // Dépliée : où et à quel niveau a lieu chaque événement (ou au sol), et la plage de décollage qui le met en vol.
+  const evs = [r && ['Aube', r.m - tw(r)], r && ['Lever', r.m], st && ['Coucher', st.m], st && ['Nuit noire', st.m + tw(st)]].filter(Boolean);
+  P.el.querySelector('.sun-list').innerHTML = evs.map(([k, m]) => line(k, m)).join('') + win('rises', 'Lever') + win('sets', 'Coucher');
   // Points de lever / coucher sur la carte (seulement s'ils ont lieu en vol).
   const lay = P.layers.sun || (P.layers.sun = L.layerGroup().addTo(P.map));
   lay.clearLayers();
@@ -365,7 +368,7 @@ function buildPanel(leg, i, n) {
   el.className = 'if-panel';
   el.innerHTML = `<div class="legh">${n > 1 ? (i === 0 ? 'ALLER' : i === n - 1 ? 'RETOUR' : 'LEG ' + (i + 1)) + ' · ' : ''}${esc(leg.flight)} · ${esc(leg.dep)} → ${esc(leg.dest)}</div>
     <details class="if-sun2"><summary class="if-sun-res"></summary>
-      <div class="sun-body"><label>Décollage <b class="sun-to-v"></b></label><input class="sun-to" type="range" min="-360" max="360" step="5" value="0"></div></details>
+      <div class="sun-list"></div><div class="sun-body"><label>Décollage <b class="sun-to-v"></b></label><input class="sun-to" type="range" min="-360" max="360" step="5" value="0"></div></details>
     <div class="if-views"><button data-view="map" class="active">Carte</button>${CHARTS.map(([k, t]) => `<button data-view="${k}">${k === 'euroc' ? 'EUROC' : k === 'vprof' ? 'Coupe verticale' : t}</button>`).join('')}</div>
     <div class="if-view" data-v="map"><div class="if-bar"><label>Décollage (Z) <input class="if-to" type="time"></label>
       <button class="small if-live" title="Position estimée à l'heure actuelle (décollage + temps du log de nav)">⏱ Maintenant</button>
