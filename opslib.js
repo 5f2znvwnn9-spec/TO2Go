@@ -1,7 +1,7 @@
-// Onglet OpsLib : les manuels rangés par rubrique (Manex A / B / C Transavia, autres manuels TO),
+// Onglet OpsLib : les manuels rangés par rubrique (OMA, OMB, OMC),
 // des « Bureaux » où l'on dépose les pages utiles, une recherche plein texte avec filtres et la visionneuse.
 // Tout est lu sur l'appareil (documents synchronisés ou importés dans la Bibliothèque) : fonctionne hors ligne.
-import * as db from './db.js?v=0.12.7';
+import * as db from './db.js?v=0.12.8';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -10,11 +10,18 @@ const uid = () => (crypto.randomUUID && crypto.randomUUID()) || String(Date.now(
 const lsGet = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } };
 const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-export const CATS = ['Manex A Transavia', 'Manex B Transavia', 'Manex C Transavia', 'autres manuels TO'];
+// Trois rubriques seulement (Wissam 22/12) : OMA, OMB, OMC. Dans l'OMB, seulement les manuels du dossier
+// « MANEX B » lui-même (pas le sous-dossier FCOM 0 AIRCRAFT SYSTEMS) : CCTM, EUM, FCOM 1 à 6, FCTM, MEL, MSS, QRH.
+export const CATS = ['OMA', 'OMB', 'OMC'];
+const OMB_KEEP = /^(CCTM|EUM|FCOM\s*[1-6]\b|FCTM|MEL|MSS|QRH)/i;
 const autoCat = (d) => {
-  const m = /manex[\s_-]*([abc])\b/i.exec(`${d.folder || ''} ${d.name}`);
-  return m ? CATS['abc'.indexOf(m[1].toLowerCase())] : CATS[3];
+  const m = /manex[\s_-]*([abc])\b/i.exec(d.folder || '') || (!d.sync && /manex[\s_-]*([abc])\b/i.exec(d.name));
+  if (!m) return null;
+  const c = CATS['abc'.indexOf(m[1].toLowerCase())];
+  if (c === 'OMB' && (d.sub || !OMB_KEEP.test(title(d)))) return null;
+  return c;
 };
+const OLD_CAT = { 'Manex A Transavia': 'OMA', 'Manex B Transavia': 'OMB', 'Manex C Transavia': 'OMC' };
 
 let opts = { docs: async () => [], open: async () => {} };
 let mode = localStorage.getItem('olMode') || 'lib'; // lib | desk | search
@@ -22,7 +29,7 @@ let meta = {}; // id -> { cat, date } (choix faits dans le menu ⋯)
 
 async function loadMeta() { meta = (await db.kvGet('opslib:meta')) || {}; }
 const saveMeta = () => db.kvSet('opslib:meta', meta);
-const catOf = (d) => meta[d.id]?.cat || autoCat(d);
+const catOf = (d) => { const c = meta[d.id]?.cat; return c === 'autres manuels TO' ? null : OLD_CAT[c] || c || autoCat(d); };
 
 // Date d'application lue sur les 3 premières pages (« Applicable le 26/08/2026 », « Effective date 15 OCT 2026 »…).
 const MOIS = { jan: 1, janv: 1, fev: 2, feb: 2, mar: 3, mars: 3, avr: 4, apr: 4, mai: 5, may: 5, jun: 6, juin: 6, jul: 7, juil: 7, aou: 8, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
@@ -97,14 +104,15 @@ export async function refresh() {
 // --- Bibliothèques : une rangée par rubrique, étiquette verticale verte ---------------------------
 async function renderLib() {
   $('#opslib .ol-top').innerHTML = `<button class="ol-upd sync-now" data-only="library">${ICON.sync}<span>Mettre à jour</span></button>
-    <div class="ol-title">A320neo</div><div class="ol-icons"></div>`;
+    <div class="ol-title">A320neo</div><div class="ol-icons"></div><div class="ol-sync sync-state"></div>`;
+  window.dispatchEvent(new Event('to2go-syncstate'));
   const docs = await opts.docs();
   const body = $('#opslib .ol-body');
   if (!docs.length) {
     body.innerHTML = `<p class="ol-empty">Aucun manuel sur l'appareil. Touche « Mettre à jour » pour copier les dossiers Drive « 00 Manex TO » et « 01 DocuNet », ou ajoute des PDF dans Bibliothèque › Docunet.</p>`;
     return;
   }
-  const rows = CATS.map((c) => [c, docs.filter((d) => catOf(d) === c)]).filter(([c, l]) => l.length || c !== CATS[3]);
+  const rows = CATS.map((c) => [c, docs.filter((d) => catOf(d) === c).sort((a, b) => title(a).localeCompare(title(b), 'fr', { numeric: true }))]);
   body.innerHTML = rows.map(([c, l]) => `<div class="ol-row"><div class="ol-cat"><span>${esc(c)}</span></div>
     <div class="ol-cards">${l.map((d) => `<div class="ol-card" data-olopen="${esc(d.id)}">
       <div class="ol-chead"><button class="ol-more" data-olmenu="${esc(d.id)}" aria-label="Actions">•••</button></div>
@@ -188,7 +196,7 @@ async function renderSearch() {
     <input type="search" class="ol-q" placeholder="Rechercher" value="${esc(q)}" enterkeyhint="search">
     <div class="ol-icons"><button data-olact="hist" title="Recherches récentes">${ICON.clock}</button></div>`;
   const docs = await opts.docs(), ex = excluded();
-  const sel = docs.filter((d) => !ex.has(d.id));
+  const sel = docs.filter((d) => !ex.has(d.id) && catOf(d));
   const grp = CATS.map((c) => [c, docs.filter((d) => catOf(d) === c)]).filter(([, l]) => l.length);
   const radio = (name, val, cur, label) => `<button data-ol${name}="${val}" class="${cur === val ? 'on' : ''}"><span>${cur === val ? '✓' : ''}</span>${label}</button>`;
   $('#opslib .ol-body').innerHTML = `<div class="ol-search ${showFilters ? '' : 'nofilt'}">
@@ -215,7 +223,7 @@ async function renderSearch() {
 async function runSearch() {
   const seq = ++searchSeq;
   const docs = await opts.docs(), ex = excluded();
-  const sel = Object.fromEntries(docs.filter((d) => !ex.has(d.id)).map((d) => [d.id, d]));
+  const sel = Object.fromEntries(docs.filter((d) => !ex.has(d.id) && catOf(d)).map((d) => [d.id, d]));
   const nq = db.norm(q.trim()).replace(/\s+/g, ' ');
   const words = nq.split(' ').filter((w) => w.length >= 2);
   const out = $('#opslib .ol-rlist'), cnt = $('#opslib .ol-count');

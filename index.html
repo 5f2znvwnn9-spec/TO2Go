@@ -12,19 +12,19 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=0.12.7">
+  <link rel="stylesheet" href="styles.css?v=0.12.8">
 </head>
 <body>
   <nav>
-    <div class="brand" title="TO2Go v0.12.7"><b>TO2Go</b><span id="net" class="pill">…</span></div>
+    <div class="brand" title="TO2Go v0.12.8"><b>TO2Go</b><span id="net" class="pill">…</span></div>
     <div class="tabs">
-    <button data-tab="briefing" class="active">Briefing</button>
-    <button data-tab="inflight">En route</button>
+    <button data-tab="briefing" class="active">BRIEFING</button>
+    <button data-tab="inflight">EN ROUTE</button>
     <button data-tab="mrc">MSA</button>
-    <button data-tab="opslib">OpsLib</button>
-    <button data-tab="library">Bibliothèque</button>
-    <button data-tab="fiches">Checklist</button>
-    <button data-tab="tools">Tools</button>
+    <button data-tab="opslib">OPSLIB</button>
+    <button data-tab="library">BIBLIOTHÈQUE</button>
+    <button data-tab="fiches">CHECKLIST</button>
+    <button data-tab="tools">TOOLS</button>
     </div>
     <button data-tab="settings" class="gear" title="Réglages" aria-label="Réglages"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M10.3 2.5h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9-2.6-.5v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4 2.2 1.5 1.9-.8z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
   </nav>
@@ -100,43 +100,46 @@
     </section>
 
     <section id="settings" class="tab">
-      <h2>Stockage</h2>
-      <p id="storageInfo" class="muted">…</p>
-      <button id="persistBtn">Demander un stockage persistant</button>
-      <h2>Trajet maison → base</h2>
-      <p class="muted">Sert aux heures « départ maison » et « retour maison » du briefing.</p>
-      <label>Durée (min) <input id="commuteMin" type="number" min="0" max="240" inputmode="numeric" style="width:80px"></label>
-      <label>Moyen <input id="commuteLabel" type="text" placeholder="métro 14" style="width:140px"></label>
-      <h2>Trajet retour → maison</h2>
-      <label>Durée (min) <input id="backMin" type="number" min="0" max="240" inputmode="numeric" style="width:80px"></label>
-      <label>Moyen <input id="backLabel" type="text" placeholder="taxi" style="width:140px"></label>
-      <h2>Google Drive (en ligne)</h2>
-      <p class="muted">Avec du réseau, la Bibliothèque lit aussi tes dossiers Google Drive ; hors ligne, elle n'utilise que les documents de l'appareil.</p>
-      <label>ID client Google <input id="gClientId" type="text" placeholder="…apps.googleusercontent.com" style="width:100%;max-width:420px"></label>
-      <label>Dossiers Drive <input id="gFolders" type="text" style="width:100%;max-width:420px"></label>
-      <div><button id="gConnect">Connecter Google Drive</button> <button id="gDisconnect" class="ghost">Déconnecter</button> <span id="gState" class="muted"></span></div>
-      <h2>Synchronisation hors ligne</h2>
-      <p class="muted">Avec du réseau et Google Drive connecté, TO2Go copie ces dossiers sur l'appareil et les tient à jour : seuls les fichiers nouveaux ou modifiés sont téléchargés, ceux supprimés du Drive sont retirés. Hors ligne, tout reste consultable. Plusieurs dossiers : séparés par des virgules.</p>
-      <label>Onglet MSA (cartes MRC / STAR + calage .json) <input id="syMrc" type="text" style="width:100%;max-width:420px"></label>
-      <label>Bibliothèque · Docunet <input id="syDocunet" type="text" style="width:100%;max-width:420px"></label>
-      <label>Bibliothèque · Lido (cartes, fiches AOI) <input id="syLido" type="text" style="width:100%;max-width:420px"></label>
-      <label>Checklist <input id="syFiche" type="text" style="width:100%;max-width:420px"></label>
-      <label class="chk"><input id="syAuto" type="checkbox"> Synchroniser automatiquement à l'ouverture et toutes les 30 min (si connecté)</label>
-      <div class="sybtns"><button class="sync-now" data-only="mrc">⟳ MSA</button> <button class="sync-now" data-only="library">⟳ Bibliothèque</button> <button class="sync-now" data-only="fiche">⟳ Checklists</button> <button id="syBtn" class="sync-now ghost">Tout synchroniser</button></div>
-      <div><span class="sync-state muted"></span></div>
-      <h2>Logons CPDLC par FIR</h2>
-      <p class="muted">D'après le manuel de route : une ligne par FIR, « FIR LOGON » (ex. « LIMM LIMM »). Affiché dans les bulles d'entrée de FIR de l'onglet En route.</p>
-      <textarea id="cpdlcLogons" rows="6" style="width:100%;max-width:360px;font:14px ui-monospace,Menlo,monospace" placeholder="LFFF ....&#10;LSAG ....&#10;LIMM ....&#10;LIRR ....&#10;LMMM ...."></textarea>
-      <div><button id="cpdlcSave">Enregistrer</button> <span id="cpdlcState" class="muted"></span></div>
-      <h2>Mise à jour</h2>
-      <p class="muted">Si l'appli affiche une erreur ou une ancienne présentation :</p>
-      <button id="resetBtn">Recharger la dernière version</button>
-      <h2>Version</h2>
-      <p class="muted">TO2Go <span id="ver"></span>. Les mises à jour s'installent automatiquement quand le réseau est disponible.</p>
+      <div class="st-card st-ver">
+        <div class="st-vn">TO2Go <b id="ver"></b></div>
+        <button id="resetBtn" class="st-big">Recharger la dernière version</button>
+      </div>
+      <div class="st-card">
+        <h2>Google Drive</h2>
+        <div class="st-row"><button id="gConnect" class="st-big">Connecter</button><button id="gDisconnect" class="st-big ghost">Déconnecter</button></div>
+        <div id="gState" class="st-state"></div>
+        <div class="sybtns st-grid"><button class="sync-now st-big" data-only="mrc">⟳ MSA</button><button class="sync-now st-big" data-only="library">⟳ Bibliothèque</button><button class="sync-now st-big" data-only="fiche">⟳ Checklists</button><button id="syBtn" class="sync-now st-big ghost">⟳ Tout</button></div>
+        <div class="sync-state st-state"></div>
+        <label class="chk st-chk"><input id="syAuto" type="checkbox"> Synchro auto (ouverture + 30 min)</label>
+      </div>
+      <div class="st-card">
+        <h2>Trajets</h2>
+        <div class="st-trip"><span>Maison → base</span><input id="commuteMin" type="number" min="0" max="240" inputmode="numeric" aria-label="Durée aller (min)"><span>min</span><input id="commuteLabel" type="text" placeholder="métro" aria-label="Moyen aller"></div>
+        <div class="st-trip"><span>Retour → maison</span><input id="backMin" type="number" min="0" max="240" inputmode="numeric" aria-label="Durée retour (min)"><span>min</span><input id="backLabel" type="text" placeholder="taxi" aria-label="Moyen retour"></div>
+      </div>
+      <details class="st-card st-more">
+        <summary>Dossiers Drive</summary>
+        <label>ID client Google <input id="gClientId" type="text" placeholder="…apps.googleusercontent.com"></label>
+        <label>Dossiers lus en ligne <input id="gFolders" type="text"></label>
+        <label>MSA (cartes + calage) <input id="syMrc" type="text"></label>
+        <label>Bibliothèque · Docunet <input id="syDocunet" type="text"></label>
+        <label>Bibliothèque · Lido <input id="syLido" type="text"></label>
+        <label>Checklist <input id="syFiche" type="text"></label>
+      </details>
+      <details class="st-card st-more">
+        <summary>Logons CPDLC</summary>
+        <textarea id="cpdlcLogons" rows="6" placeholder="LFFF ....&#10;LSAG ....&#10;LIMM ...."></textarea>
+        <div class="st-row"><button id="cpdlcSave" class="st-big">Enregistrer</button> <span id="cpdlcState" class="st-state"></span></div>
+      </details>
+      <details class="st-card st-more">
+        <summary>Stockage</summary>
+        <p id="storageInfo" class="st-state">…</p>
+        <button id="persistBtn" class="st-big">Stockage persistant</button>
+      </details>
     </section>
   </main>
 
   <div id="pageScroll" class="pscroll" hidden><div class="pthumb"></div></div>
-  <script type="module" src="app.js?v=0.12.7"></script>
+  <script type="module" src="app.js?v=0.12.8"></script>
 </body>
 </html>
