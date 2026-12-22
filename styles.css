@@ -708,3 +708,30 @@ body:has(#tools.active) main { padding-top:6px; padding-bottom:4px; }
 #ficheList .tcard { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
 #ficheList .tcard.dragging { opacity:.75; transform:scale(1.04); box-shadow:0 10px 26px #0005; outline:3px solid var(--ol); z-index:5; }
 #ficheList:has(.dragging) { touch-action:none; }
+
+/* ===== v0.12.5 ===== */
+/* Toute section repliée disparaît vraiment (certains blocs forçaient display:grid / block). */
+#briefingOut [hidden] { display:none !important; }
+/* Bandeaux mission plus discrets sur iPhone */
+@media (max-width:600px) {
+  .fban { padding:10px 10px 56px; min-height:150px; }
+  .fban .fb-ad .fb-icao { font-size:24px; }
+  .fban .fb-city { font-size:10px; }
+  .fban .fb-rw { font-size:12px; margin-top:4px; white-space:normal; line-height:1.2; }
+  .fban .fb-mid { font-size:11px; }
+  .fban .fb-fl { font-size:16px; }
+}
+/* En route : soleil sur une ligne, repliable */
+details.if-sun2 { background:var(--card); border-radius:10px; margin:2px 0 6px; font-size:15px; }
+details.if-sun2 > summary { list-style:none; display:flex; align-items:center; gap:8px; padding:5px 10px; cursor:pointer; font-variant-numeric:tabular-nums; color:#555; }
+details.if-sun2 > summary::-webkit-details-marker { display:none; }
+details.if-sun2 > summary::before { content:'›'; color:var(--ol); font-weight:700; font-size:18px; transition:transform .15s; }
+details.if-sun2[open] > summary::before { transform:rotate(90deg); }
+details.if-sun2 i { font-style:normal; color:#999; margin:0 1px; }
+details.if-sun2 .sun-ic { color:#f4b400; font-size:18px; }
+details.if-sun2 .sun-body { display:flex; align-items:center; gap:10px; padding:0 10px 8px; font-size:14px; }
+details.if-sun2 .sun-body input { flex:1; }
+/* Carte : longueur de piste sous l'approche */
+.adl em { font-style:normal; font-size:10.5px; font-weight:700; color:#fff; text-shadow:0 0 3px #000, 0 0 2px #000; white-space:nowrap; line-height:1.05; }
+.adpop mark { background:#ffe14d; color:#111; }
+@media (max-width:600px) { .fban .fb-rw { font-size:11px; max-width:48vw; } .fban .fb-pt b { font-size:10px; } .fban .fb-pt span { font-size:11px; } }
