@@ -83,13 +83,17 @@ export function parseAfc(csv) {
   return out;
 }
 
+// Note compagnie de travaux : sans date de fin, ou qui décrit des phases (« PHASE 2 : RWY 06/24 CLSD … FINAL PHASE : … OPN »).
+// Elle ne dit pas quelle phase est en cours : une vraie fermeture est aussi publiée par un NOTAM officiel, qui compte.
+export const worksNote = (n) => !!n.company && (n.to == null || /\bPHASE \d/.test(n.body || ''));
+
 // Lignes NOTAM utiles au choix de piste entre a et b (ms UTC). À Orly, une fermeture ne compte que si elle est active
 // au créneau : les notes compagnie sans date de fin (AOI des travaux, par phases) restent au dossier après la réouverture.
 export function rwyLines(ad, list, a = null, b = a) {
   return (list || []).filter((n) => {
     const t = n.line?.txt || '';
     if (ad !== 'LFPO' || !/RWY [^·]*fermée|approches suspendues/.test(t)) return true;
-    if (n.company && n.to == null) return false;
+    if (worksNote(n)) return false;
     if (a == null) return true;
     if ((n.from != null && n.from > b) || (n.to != null && n.to < a)) return false;
     const d = /^(\d\d):(\d\d)-(\d\d):(\d\d)Z$/.exec(n.daily || '');

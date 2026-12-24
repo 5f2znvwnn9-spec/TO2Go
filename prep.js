@@ -1,9 +1,9 @@
 // Préparation des vols au format des briefings PPV (Beyrouth, Djerba, Lisbonne).
 // Entrée : un ou plusieurs dossiers AvioBook (un leg par dossier, par ex. aller + retour).
-import * as AB from './aviobook.js?v=0.12.13';
-import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.12.13';
-import { abeam } from './airports.js?v=0.12.13';
-import { rwyPlan, rwyLines } from './rwy.js?v=0.12.13';
+import * as AB from './aviobook.js?v=0.12.14';
+import { tafWindow, hazardsOf, metarTemp, AIRPORT_NAMES } from './briefing.js?v=0.12.14';
+import { abeam } from './airports.js?v=0.12.14';
+import { rwyPlan, rwyLines, worksNote } from './rwy.js?v=0.12.14';
 
 const H = 3600e3;
 const MIN = 60e3;
@@ -166,6 +166,12 @@ export function notamLine(n) {
     const end = n.company && n.to == null ? /\bEST END (\d{1,2} [A-Z]{3})\b/.exec(b)?.[1] : null;
     parts.push(`**RWY ${rwyC.join(', ')} fermée**${ph ? ` en phase ${ph}` : end ? `, fin prévue ${end}` : ''}`);
   }
+  // Fin de travaux : piste rouverte, taxiways redessinés ou créés.
+  const reopen = !n.company && /\bRWY ?(\d{2}[LRC]?\/\d{2}[LRC]?)\b[^.,]{0,40}\b(?:ARE|IS)? ?(?:OPN|OPEN|REOPENED)\b/.exec(b);
+  if (reopen) parts.push(`**RWY ${reopen[1]} ouverte**`);
+  const redrawn = /\bTWY (\w+) HAS BEEN REDESIGNED\b/.exec(b), created = /\bTWY (\w+) HAS BEEN CREATED\b/.exec(b);
+  if (redrawn) parts.push(`TWY ${redrawn[1]} redessiné`);
+  if (created) parts.push(`TWY ${created[1]} créé`);
   const twy = /\b(TWYS?|TXL|TAXILANE)\b([^.]{0,160})/.exec(b);
   const twyL = twy && list(twy[2]);
   if (closed && twyL) parts.push(`TWY ${twyL} fermé(s)`);
@@ -378,7 +384,7 @@ function buildTem(legs, wxByLeg, notams, fuel = {}) {
       const lvpG = groups.filter((g) => g.wx.some((x) => (/^\d{4}$/.test(x) && +x <= 600) || (/^(BKN|OVC|VV)(\d{3})$/.test(x) && +x.slice(-3) <= 2)));
       const strongLvp = lvpG.some((g) => !/^PROB/.test(g.kind));
       const wet = /\s[+-]?(?:SH|TS)?(?:RA|DZ|SN)/.test(` ${dep.metar || ''} `) || groups.some((g) => g.wx.some((x) => /RA|DZ|SN/.test(x)));
-      const taxi = leg.dep === 'LFPO' ? (notams.LFPO?.list || []).filter((n) => !n.stale && isTaxi(n.body) && activeAt(n, etot - H, etot + H)) : [];
+      const taxi = leg.dep === 'LFPO' ? (notams.LFPO?.list || []).filter((n) => !n.stale && (isTaxi(n.body) || /redessiné|créé/.test(n.line?.txt || '')) && activeAt(n, etot - H, etot + H)) : [];
       const opti = (notams[leg.dep]?.list || []).some((n) => /OPTI ?CLIMB/.test(n.body)) && leg.optiClimb?.length;
       const tk = bad.flatMap((g) => g.wx);
       const what = [
@@ -436,7 +442,7 @@ function buildTem(legs, wxByLeg, notams, fuel = {}) {
     const dls = Object.entries(notams).filter(([k]) => /^FIR LF|^LF/.test(k)).flatMap(([, v]) => v.list).find((n) => /CPDLC|DATA ?LINK|\bDLS\b/.test(n.body) && /285|EXEMPT/.test(n.body));
     add('modéré', `ATSU en MEL : voix seule${real.length > 1 ? ' sur tous les vols' : ''}`, [
       `MEL ${atsu.ref} : plus de CPDLC ni d'ACARS (PDC, ATIS, loadsheet)`,
-      dls && `NOTAM France : ${nl(dls, 140)}`,
+      dls && 'NOTAM France : CPDLC ou exemption obligatoire au-dessus du FL285',
     ], ['Vérifier avec le Dispatch que le FPL est à jour (exemption CPDLC au-dessus du FL285)', 'Clairance et ATIS en voix', 'Si l\'ATC limite le niveau : refaire le calcul fuel']);
   }
   const ops = mels.filter((m) => m.ops && m !== atsu);
@@ -732,7 +738,7 @@ export function buildPreparation(dossiers, opts = {}) {
   const plan = (ad, ofpRwy, wxText, cat, arr = true, a = t0, b = t1) => rwyPlan(ad, { ofpRwy, wxText, cat, lines: rwyLines(ad, notams[ad]?.list, a, b), ap: opts.ap, arr, afc: opts.afc });
   for (const v of Object.values(wxByLeg)) for (const x of Object.values(v)) if (x) x.plan = plan(x.ad, x.rwy, x.tafWin || x.metar, x.cat || [], x.role !== 'Départ', x.from ?? t0, x.to ?? t1);
   // Notes de travaux d'Orly sans date de fin (« RWY 06/24 fermée en phase 2 ») : encore au dossier après la réouverture.
-  for (const n of notams.LFPO?.list || []) if (n.company && n.to == null && /RWY [^·]*fermée|approches suspendues/.test(n.line?.txt || '')) { n.stale = true; n.line.key = false; }
+  for (const n of notams.LFPO?.list || []) if (worksNote(n) && /RWY [^·]*fermée|approches suspendues/.test(n.line?.txt || '')) { n.stale = true; n.line = { txt: 'Note de travaux compagnie par phases : le NOTAM officiel fait foi', key: false }; }
   const fuel = Object.fromEntries(all.map((l) => [l.flight, l.partial
     ? { mini: null, proposed: null, lines: [`OFP du ${l.flight} non chargé : bloc prévu ${l.fuel?.block ? l.fuel.block.toLocaleString('fr-FR') + ' kg' : 'non trouvé'} (dossier aller). Charger son dossier pour le calcul.`] }
     : fuelChoice(l, wxByLeg[l.flight], notams, tafs, plan)]));
