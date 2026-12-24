@@ -1,15 +1,16 @@
 // Onglet In-Flight : carte hors ligne (relief NASA Blue Marble retouché, côtes et frontières Natural Earth,
 // limites de FIR VATSpy), tracé du dossier, ombre jour / nuit et crépuscules à l'heure choisie,
 // terrains cliquables (météo, piste probable, approche), entrées de FIR.
-import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.12';
-import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.12';
+import * as L from './vendor/leaflet/leaflet-src.esm.js?v=0.12.13';
+import { subsolar, altitude, crossings, phase } from './sun.js?v=0.12.13';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const Z = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16) + 'Z');
 const MIN = 60e3;
 const BOUNDS = [[10, -35], [75, 65]];
 
-import { rwyPlan, rwyLines, withAtis } from './rwy.js?v=0.12.12';
+import { isAtsu } from './prep.js?v=0.12.13';
+import { rwyPlan, rwyLines, withAtis } from './rwy.js?v=0.12.13';
 
 let saveBrief = null;
 let data = null, brief = null, panels = [], liveWx = {}, docsByAd = {};
@@ -108,7 +109,7 @@ function wxFor(ad, w, extra = {}) {
   const metar = live?.metar || w?.metar || brief.wxAll?.[ad]?.metar;
   const tafW = extra.tafWin || w?.tafWin;
   const taf = live?.taf || (!tafW ? brief.wxAll?.[ad]?.taf : null);
-  const plan0 = (!live && (w?.plan || extra.plan)) || rwyPlan(ad, { ofpRwy: w?.rwy || null, wxText: tafW || (taf || '').replace(/^TAF (AMD |COR )?[A-Z]{4} \S+ \S+ /, '') || metar, cat: st?.cat || [], lines: linesOf(ad, w), ap: data.ap, arr: w?.role !== 'Départ' });
+  const plan0 = (!live && (w?.plan || extra.plan)) || rwyPlan(ad, { ofpRwy: w?.rwy || null, wxText: tafW || (taf || '').replace(/^TAF (AMD |COR )?[A-Z]{4} \S+ \S+ /, '') || metar, cat: st?.cat || [], lines: linesOf(ad, w), ap: data.ap, arr: w?.role !== 'Départ', afc: brief.afc });
   const plan = withAtis(ad, plan0, w?.role === 'Départ');
   return { st, live, metar, tafW, taf, plan };
 }
@@ -249,13 +250,15 @@ function drawStatic(P) {
   const logons = cpdlcTable();
   P.entries = firEntries(leg, times);
   P.logons = logons;
+  const noCpdlc = legs().some((l) => l.reg === leg.reg && (l.mel || []).some(isAtsu));
   // Une bulle par FIR traversée, première connexion (FIR de départ) comprise : juste le code CPDLC.
   // Code = logon saisi dans Réglages s'il existe, sinon l'indicatif OACI de la FIR (ex. LFFF Paris).
   P.entries.forEach((e) => {
     if (!e.id) return;
-    const code = logons[e.id] || String(e.id).split(/[-_]/)[0];
+    // ATSU en MEL : pas de CPDLC, tout se fait en voix.
+    const code = noCpdlc ? 'VOIX' : logons[e.id] || String(e.id).split(/[-_]/)[0];
     L.marker([e.lat, e.lon], { icon: L.divIcon({ className: 'fir-bubble', html: `<span><b>${esc(code)}</b></span>`, iconSize: null }) })
-      .bindPopup(`<b>CPDLC ${esc(code)}</b><br>${esc(e.name)}<br>${e.min ? 'Entrée ≈ ' : 'Au décollage ≈ '}${Z(t0 + e.min * MIN)}`).addTo(layers.firIn);
+      .bindPopup(`<b>${noCpdlc ? 'Pas de CPDLC (MEL ATSU)' : `CPDLC ${esc(code)}`}</b><br>${esc(e.name)}<br>${e.min ? 'Entrée ≈ ' : 'Au décollage ≈ '}${Z(t0 + e.min * MIN)}`).addTo(layers.firIn);
   });
 }
 

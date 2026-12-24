@@ -106,6 +106,12 @@ export async function getBlob(file) {
   return api(`/files/${file.id}`, { alt: 'media', supportsAllDrives: 'true' }, 'blob');
 }
 
+// Première feuille d'un Google Sheet, trouvé par son titre exact, en CSV (null s'il n'existe pas).
+export async function sheetCsv(title) {
+  const f = (await listAll(`name = '${q(title)}' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false`))[0];
+  return f ? (await api(`/files/${f.id}/export`, { mimeType: 'text/csv' }, 'blob')).text() : null;
+}
+
 // Recherche plein texte de Google Drive, limitée aux fichiers des dossiers choisis.
 export async function search(text) {
   const docs = await listDocs();

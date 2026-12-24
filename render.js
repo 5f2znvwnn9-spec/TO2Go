@@ -1,8 +1,8 @@
 // Rendu de la préparation au format des briefings PPV (modèle « Briefing TO7998 Malte v20 ») :
 // en-tête vert, tuiles FUEL / départ maison / retour maison, PARTIE 1 · DISPATCH (1 à 11),
 // PARTIE 2 · IN-FLIGHT (12 FMS, 13 terrains en route).
-import { fmtZ, fmtLT, cityName } from './prep.js?v=0.12.12';
-import { atisRwy, withAtis } from './rwy.js?v=0.12.12';
+import { fmtZ, fmtLT, cityName } from './prep.js?v=0.12.13';
+import { atisRwy, withAtis } from './rwy.js?v=0.12.13';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NF = '<span class="nf">non trouvé</span>';
@@ -19,9 +19,9 @@ const bul = (items) => `<ul class="b">${items.filter(Boolean).map((x) => `<li>${
 const lib = (q, label) => `<button class="link" data-libsearch="${esc(q)}">📖 ${esc(label || q)}</button>`;
 const mono = (s) => `<span class="mono">${s}</span>`;
 const noRef = (x) => String(x || '').replace(/\s*\(?\b[0-9A-Z]{1,3}\d{2,5}\/\d{2}\b\)?/g, '');
-// TEM : 2 à 4 puces courtes par rubrique, jamais de paragraphe.
+// TEM : 2 à 6 puces courtes par rubrique, jamais de paragraphe.
 const puces = (k, txt) => {
-  const p = String(txt || '').split(/\s*;\s*|\.\s+(?=[A-ZÀ-Ý])/).map((x) => x.trim().replace(/\.$/, '')).filter(Boolean).slice(0, 4);
+  const p = String(txt || '').split(/\s*;\s*|\.\s+(?=[A-ZÀ-Ý])/).map((x) => x.trim().replace(/\.$/, '')).filter(Boolean).slice(0, 6);
   return p.length ? `<div class="tp"><b>${k}</b><ul>${p.map((x) => `<li>${fr(x)}</li>`).join('')}</ul></div>` : '';
 };
 // Turbulence pour le briefing PNC : phases détectées (vent au sol, log de nav) + phases cochées d'après la SIGWX.
@@ -193,7 +193,7 @@ export function renderPrep(b, adName = (x) => x) {
   const wxRow = (label, w, l) => {
     if (!w) return null;
     const wp = withAtis(w.ad, w.plan, w.role === 'Départ');
-    const qfu = wp?.rwy ? `<b class="qfu">${esc(w.role === 'Départ' ? wp.rwy : `${apchShort(wp.apch)} ${wp.rwy}`.trim())}</b>${wp.len ? ` <span class="rlen1">${wp.len.toLocaleString('fr-FR')} m</span>` : ''}` : NF;
+    const qfu = wp?.rwy ? `<b class="qfu">${esc(w.role === 'Départ' ? wp.rwy : `${apchShort(wp.apch)} ${wp.rwy}`.trim())}</b>${wp.len ? ` <span class="rlen1">${wp.len.toLocaleString('fr-FR')} m</span>` : ''}${w.role !== 'Départ' && /^(ILS Cat|RNP$|RNP |VOR|LOC|NDB)/.test(wp.apch || '') ? `<div>${esc(wp.apch)}</div>` : ''}` : NF;
     return [`<b>${label}</b><div class="muted">[${fmtZ(w.from).slice(0, 5)}–${fmtZ(w.to).slice(0, 5)}Z]</div>`, `<div class="mono">${w.metar ? wxHi(w.metar) : NF}</div><div class="mono">${w.taf ? 'TAF ' + tafMarked(w) : NF}</div>${w.borrowed ? '<small class="muted">TAF du dossier aller</small>' : ''}`, qfu];
   };
   const meteo = sec(4, 'MÉTÉO')
@@ -263,6 +263,8 @@ export function renderPrep(b, adName = (x) => x) {
       if (!f?.threats) return f?.reason ? esc(f.reason) : '';
       return f.threats.length ? f.threats.map((t) => `<details class="fthr ${LEVEL[t.level] || 'lo'}"><summary><b>${esc(t.title)}</b>${t.kg ? ` <span class="tag warn">+${kg(t.kg)} kg</span>` : ''}${t.cond ? ` <span class="tag">+${kg(t.cond)} kg si dégivrage</span>` : ''}</summary><div>${esc(t.why)}</div></details>`).join('') : '<b>RAS</b>';
     }),
+    cols.some((l) => b.fuel[l.flight]?.round > 0 && !b.fuel[l.flight].ppv) ? row('Arrondi', (l) => { const f = b.fuel[l.flight]; return f?.round > 0 && !f.ppv ? `+${kg(f.round)} kg` : ''; }) : null,
+    cols.some((l) => b.fuel[l.flight]?.variants?.length) ? row('Si ça change', (l) => (b.fuel[l.flight]?.variants || []).map((x) => `<div>${esc(x.when)} : <b>${x.total ? `${kg(x.total)} kg` : `+${kg(x.plus)} kg`}</b></div>`).join('')) : null,
   ], H);
 
   // 11 · BRIEFING PNC
@@ -280,6 +282,8 @@ export function renderPrep(b, adName = (x) => x) {
 
   // 12 · FMS : pages MCDU (INIT, INIT FUEL PRED, DEPARTURE, ARRIVAL, STATUS). Une case sans donnée n'est pas affichée.
   const tn = (n) => (n == null || n === '' ? null : (Number(n) / 1000).toFixed(1));
+  // Bloc arrondi à 50 kg : deux décimales quand il le faut (7 050 kg -> 7.05).
+  const tnBlock = (n) => (n && n % 100 ? (Number(n) / 1000).toFixed(2) : tn(n));
   const pair = (a, b2) => (a == null && b2 == null ? null : `${a ?? '---'}/${b2 ?? '---'}`);
   const mcdu = (title, rows) => {
     const r = rows.filter((x) => x && (x[1] != null || x[3] != null));
@@ -294,6 +298,7 @@ export function renderPrep(b, adName = (x) => x) {
     const fl = crzFl(l);
     const tim = (x) => (x ? String(x).replace(':', '') : null);
     const block = f.proposed || F.block;
+    const dBlk = block && F.block ? block - F.block : 0; // masses avec le bloc proposé
     const dp = withAtis(l.dest, dest?.plan);
     const appr = dp?.rwy ? `${apchShort(dp.apch) || ''}${dp.rwy}` : l.arrRwy ? `RWY ${l.arrRwy}` : null;
     const depRwyF = withAtis(l.dep, dep?.plan || { rwy: l.depRwy }, true)?.rwy || l.depRwy;
@@ -307,8 +312,8 @@ export function renderPrep(b, adName = (x) => x) {
       ])}
       ${mcdu('INIT FUEL PRED', [
         ['TAXI', tn(F.taxi), 'ZFW/ZFWCG', l.zfw ? `${tn(l.zfw)}/30.0` : null],
-        ['TRIP/TIME', F.trip ? pair(tn(F.trip), tim(F.tripTime)) : null, 'BLOCK', tn(block)],
-        ['RTE RSV/%', F.cont ? (/(\d+(?:\.\d+)?)%/.test(l.contType || '') ? pair(tn(F.cont), (+/(\d+(?:\.\d+)?)%/.exec(l.contType)[1]).toFixed(1)) : tn(F.cont)) : null, 'TOW/LW', l.tow ? pair(tn(l.tow), tn(l.law)) : null],
+        ['TRIP/TIME', F.trip ? pair(tn(F.trip), tim(F.tripTime)) : null, 'BLOCK', tnBlock(block)],
+        ['RTE RSV/%', F.cont ? (/(\d+(?:\.\d+)?)%/.test(l.contType || '') ? pair(tn(F.cont), (+/(\d+(?:\.\d+)?)%/.exec(l.contType)[1]).toFixed(1)) : tn(F.cont)) : null, 'TOW/LW', l.tow ? pair(tn(l.tow + dBlk), tn(l.law + dBlk)) : null],
         ['ALTN/TIME', F.altn ? pair(tn(F.altn), tim(F.altnTime)) : null, 'EXTRA', F.extra ? tn(F.extra) : null],
         ['FINAL/TIME', F.final ? `${tn(F.final)}/0030` : null, 'MIN DEST FOB', F.final && F.altn ? tn(F.final + F.altn) : null],
       ])}
