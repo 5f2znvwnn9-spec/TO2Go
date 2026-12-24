@@ -4,9 +4,9 @@
 //   Fiche info   <- « 04 Fiches »
 // Seuls les fichiers nouveaux ou modifiés sur le Drive sont téléchargés ; un fichier supprimé du Drive
 // est retiré de l'appareil (uniquement ceux venus de la synchro, jamais les imports manuels).
-import * as drive from './drive.js?v=0.12.13';
-import * as db from './db.js?v=0.12.13';
-import { parseAfc } from './rwy.js?v=0.12.13';
+import * as drive from './drive.js?v=0.12.14';
+import * as db from './db.js?v=0.12.14';
+import { parseAfc } from './rwy.js?v=0.12.14';
 
 // Approches par QFU, relevées dans la feuille du projet PPV : copie sur l'appareil (kv « afc »), lue par l'analyse.
 const AFC_SHEET = 'PPV – Approches AFC des terrains';

@@ -2,8 +2,8 @@
 // La rose tourne avec le QFU (piste en haut), la flèche du vent se tire autour de la couronne.
 // Limites réglables (travers gauche/droite, arrière) ; à gauche, les vents acceptables autour du vent actuel.
 
-import * as db from './db.js?v=0.12.13';
-import { windOf, windPlan, withAtis, atisFor } from './rwy.js?v=0.12.13';
+import * as db from './db.js?v=0.12.14';
+import { windOf, windPlan, withAtis, atisFor } from './rwy.js?v=0.12.14';
 
 const $ = (s, r = document) => r.querySelector(s);
 const ls = (k, d) => { const v = localStorage.getItem(k); return v == null ? d : +v; };
@@ -258,7 +258,7 @@ async function hotInit() {
       const d = await hotDoc();
       if (!d) return;
       const page = await hotPage(d, FLUIDS[+f.dataset.fluid][1]);
-      const { openViewer } = await import('./viewer.js?v=0.12.13');
+      const { openViewer } = await import('./viewer.js?v=0.12.14');
       openViewer(await db.getBlob(d.id), d.name, { page });
       return;
     }

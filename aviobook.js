@@ -29,7 +29,7 @@ export function parseOverview(t) {
   const prev = /PREVIOUS LEG DEP: ([A-Z]{4})[^\n]*\nSTD: ([^\n]+)\n(TO\d+)\s*\nDEST: ([A-Z]{4})[^\n]*\nSTA: ([^\n]+)/.exec(t);
   const next = /NEXT LEG DEP: ([A-Z]{4})[^\n]*\nSTD: ([^\n]+)\n(?:[^\n]*\n)?(TO\d+)\s*\nDEST: ([A-Z]{4})[^\n]*\nSTA: ([^\n]+)/.exec(t);
   const routeM = /ATC Route ([\s\S]*?)\n(?:DEST ALT|ENR ALT|GDIS)/.exec(t);
-  const mel = [...t.matchAll(/^MEL : (\d{2}-\d{2}-\d{2}[A-Z]?)\s*\nLIB : ([^\n]+)((?:\n(?:OPERATIONN?AL|MAINTENANCE) PROCEDURE : \w+)*)/gm)]
+  const mel = [...t.matchAll(/^MEL : (\d{2}-\d{2}-\d{2}[A-Z]?)\s*\nLIB : ([^\n]+)((?:\n(?!MEL :|\*{5})(?!(?:OPERATIONN?AL|MAINTENANCE) PROCEDURE)[^\n]*){0,4}(?:\n(?:OPERATIONN?AL|MAINTENANCE) PROCEDURE : \w+)*)/gm)]
     .map((m) => ({ ref: m[1], label: m[2].replace(/\s*\((?:M|O)\)\s*/g, ' ').trim(), ops: /OPERATIONN?AL PROCEDURE : YES/.test(m[3]) || /\(O\)/.test(m[2]), mx: /MAINTENANCE PROCEDURE : YES/.test(m[3]) || /\(M\)/.test(m[2]) }));
   const ofpLine = val(/^OFP version ([^\n]+)/m, t);
   const status = val(/OFP REV \d+ \S+ - (\w+)/, t);
