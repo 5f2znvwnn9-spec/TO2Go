@@ -2,8 +2,8 @@
 // La rose tourne avec le QFU (piste en haut), la flèche du vent se tire autour de la couronne.
 // Limites réglables (travers gauche/droite, arrière) ; à gauche, les vents acceptables autour du vent actuel.
 
-import * as db from './db.js?v=0.12.14';
-import { windOf, windPlan, withAtis, atisFor } from './rwy.js?v=0.12.14';
+import * as db from './db.js?v=0.12.15';
+import { windOf, windPlan, withAtis, atisFor } from './rwy.js?v=0.12.15';
 
 const $ = (s, r = document) => r.querySelector(s);
 const ls = (k, d) => { const v = localStorage.getItem(k); return v == null ? d : +v; };
@@ -193,7 +193,8 @@ function draw(except) {
   const base = Math.round(st.dir / 10) * 10;
   $('.wc-list', root).innerHTML = [30, 20, 10, 0, -10, -20, -30].map((o) => {
     const dir = norm360(base + o), m = maxWind(st.rwy, dir, st.xw, st.tw);
-    return `<li data-wdir="${dir || 360}" data-wmax="${Math.min(m, 99)}" class="${o === 0 ? (st.spd > m ? 'cur bad' : 'cur') : ''}">${pad3(dir)}/${m > 99 ? '99+' : String(m).padStart(2, '0')}</li>`;
+    const mm = Math.min(m, MAXK); // vent max autorisé : 65 kt dans tous les cas
+    return `<li data-wdir="${dir || 360}" data-wmax="${mm}" class="${o === 0 ? (st.spd > mm ? 'cur bad' : 'cur') : ''}">${pad3(dir)}/${String(mm).padStart(2, '0')}</li>`;
   }).join('');
   $('.wc-lh', root).textContent = `Vent max autorisé (${st.xw}/${st.tw} kt)`;
 }
@@ -258,7 +259,7 @@ async function hotInit() {
       const d = await hotDoc();
       if (!d) return;
       const page = await hotPage(d, FLUIDS[+f.dataset.fluid][1]);
-      const { openViewer } = await import('./viewer.js?v=0.12.14');
+      const { openViewer } = await import('./viewer.js?v=0.12.15');
       openViewer(await db.getBlob(d.id), d.name, { page });
       return;
     }
