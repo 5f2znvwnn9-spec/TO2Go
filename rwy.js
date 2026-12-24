@@ -19,6 +19,18 @@ export function windPlan(txt) {
 
 const hw = (dir, kt, hdg) => kt * Math.cos(((dir - hdg) * Math.PI) / 180);
 
+// Traversier le plus fort sur une piste parmi les vents dominants (base / BECMG / FM) du créneau, rafales comprises.
+export function worstXw(txt, hdg) {
+  let out = null;
+  for (const x of String(txt || '').split(' · ').filter((y) => !/^(TEMPO|PROB)/.test(y))) {
+    const w = windOf(x);
+    if (!w || w.dir == null || hdg == null) continue;
+    const kt = w.gust || w.kt, a = ((w.dir - hdg) * Math.PI) / 180, xw = Math.round(Math.abs(kt * Math.sin(a)));
+    if (!out || xw > out.xw) out = { xw, hw: Math.round(kt * Math.cos(a)), gust: !!w.gust };
+  }
+  return out;
+}
+
 // Pistes fermées d'après les lignes NOTAM (« RWY 06/24 fermée »).
 function closedRwys(lines) {
   const out = new Set();
@@ -41,6 +53,36 @@ function noArrival(lines) {
 const ORLY = { W: { dep: '24', arr: '25' }, E: { dep: '07', arr: '06' } };
 const orlySide = (r) => (+String(r).slice(0, 2) >= 18 ? 'W' : 'E');
 
+// Roissy : atterrissage sur les pistes extérieures (doublets : 27R / 26L face à l'ouest, 09L / 08R face à l'est).
+const CDG_ARR = { W: ['27R', '26L'], E: ['09L', '08R'] };
+
+// Feuille Drive « PPV – Approches AFC des terrains » (CSV) -> { LMML: { 31: 'ILS Cat 1', 05: 'RNP' } }.
+// Gardée sur l'appareil seulement : rien de la documentation compagnie dans le dépôt.
+export function parseAfc(csv) {
+  const rows = [[]];
+  let cell = '', quoted = false;
+  for (let i = 0; i < csv.length; i++) {
+    const c = csv[i];
+    if (quoted) { if (c === '"' && csv[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
+    else if (c === '"') quoted = true;
+    else if (c === ',') { rows[rows.length - 1].push(cell); cell = ''; }
+    else if (c === '\n') { rows[rows.length - 1].push(cell.replace(/\r$/, '')); cell = ''; rows.push([]); }
+    else cell += c;
+  }
+  rows[rows.length - 1].push(cell);
+  const cols = (rows[0] || []).map((h, i) => [/^QFU \d+$/.test(h.trim()), i]).filter(([ok]) => ok).map(([, i]) => i);
+  const out = {};
+  for (const r of rows.slice(1)) {
+    const ad = (r[0] || '').trim();
+    if (!/^[A-Z]{4}$/.test(ad)) continue;
+    for (const i of cols) {
+      const m = /^(\d{1,2})([LRC]?)$/.exec((r[i] || '').trim()), a = (r[i + 1] || '').trim();
+      if (m && a) (out[ad] ||= {})[m[1].padStart(2, '0') + m[2]] = a;
+    }
+  }
+  return out;
+}
+
 // Lignes NOTAM utiles au choix de piste entre a et b (ms UTC). À Orly, une fermeture ne compte que si elle est active
 // au créneau : les notes compagnie sans date de fin (AOI des travaux, par phases) restent au dossier après la réouverture.
 export function rwyLines(ad, list, a = null, b = a) {
@@ -58,10 +100,13 @@ export function rwyLines(ad, list, a = null, b = a) {
   }).map((n) => n.line?.txt || '');
 }
 
-export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], ap = null, arr = true } = {}) {
+export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], ap = null, arr = true, afc = null } = {}) {
   const rwys = (ap?.[ad]?.[5] || []).filter(([id]) => /^\d{2}[LRC]?$/.test(id));
   const closed = closedRwys(lines);
   if (arr) for (const r of noArrival(lines)) rwys.forEach(([id]) => { if (id === r || id.replace(/[LRC]$/, '') === r) closed.add(id); });
+  // AFC : un QFU sans approche n'est pas proposé à l'arrivée.
+  const chart = afc?.[ad] || {};
+  if (arr) for (const [id, a] of Object.entries(chart)) if (/^Aucune/i.test(a) && rwys.some(([x]) => x !== id && !closed.has(x) && !/^Aucune/i.test(chart[x] || ''))) closed.add(id);
   const open = rwys.filter(([id]) => !closed.has(id));
   const w = windPlan(wxText);
   let wind = null;
@@ -92,6 +137,11 @@ export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], 
       rwy = r; wind = null;
     }
   }
+  if (ad === 'LFPG' && arr && rwy && !ofpRwy) {
+    const pair = CDG_ARR[orlySide(rwy)];
+    const r = pair.includes(rwy) ? rwy : pair.find((x) => !closed.has(x));
+    if (r) { rwy = r; wind = null; }
+  }
   if (!rwy) return { lens: Object.fromEntries(rwys.map(([id, , ft]) => [id, ft ? Math.round(ft * 0.3048 / 10) * 10 : null])), rwy: null, src: null, apch: null, minima: [] };
   const num = rwy.replace(/[LRC]$/, '');
   const onRwy = (t) => new RegExp(`RWY [^·]*\\b${num}\\b`).test(t);
@@ -102,13 +152,17 @@ export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], 
   const cat2 = cat.find((c) => /CAT II\b/.test(c) && new RegExp(`\\b${num}`).test(c));
   // ILS / LOC / GP hors service sur cette piste (NOTAM « ILS xxx RWY 25 HS ») : approche de repli.
   const ilsOut = lines.some((t) => /\b(ILS|LOC|GP)\b[^·]*HS/.test(t) && onRwy(t));
-  const apch = ilsOut
+  const known = arr && !/^Aucune/i.test(chart[rwy] || '') ? chart[rwy] : null; // approche relevée sur l'AFC
+  const apch = known && !(ilsOut && /^(ILS|LOC)/.test(known))
+    ? `${known}${tempo ? ' (carte TEMPO)' : ''}${noRnp && /^RNP/.test(known) ? ' · RNP non applicable' : ''}`
+    : ilsOut
     ? (noRnp ? 'VOR ou visuelle (ILS HS, RNP non applicable)' : 'RNP (ILS HS)')
     : `${cat2 || cat3 ? 'ILS' : 'ILS ou RNP'}${tempo ? ' (carte TEMPO)' : ''}${noLoc || noRnp ? ` · ${[noLoc && 'LOC', noRnp && 'RNP'].filter(Boolean).join(' et ')} non applicables` : ''}`;
   const minima = ['Cat I : DH 200 ft · RVR 550 m (DA sur l\'IAC)'];
   const rvrMod = lines.find((t) => /RVR modifiées/.test(t) && onRwy(t));
   if (rvrMod) { const m = /\(([^)]+)\)/.exec(rvrMod); if (m) minima[0] = `Cat I modifiés NOTAM : ${m[1].replace(/ILS CAT I /, 'ILS ')}`; }
   if (ilsOut) minima.splice(0, minima.length, 'Minima : IAC de l\'approche de repli');
+  if (known && !/^ILS/.test(known)) minima.splice(0, minima.length, 'Minima : sur l\'IAC');
   if (cat2 && !ilsOut) minima.push('Cat II : DH 100 ft · RVR 300 m');
   if (cat3 && !ilsOut) { const m = /\[(\d+)'-(\d+)\]/.exec(cat3); minima.push(m ? `Cat III : DH ${m[1]} ft · RVR ${m[2]} m` : 'Cat III disponible'); }
   const lenFt = rwys.find(([id]) => id === rwy)?.[2];
@@ -118,7 +172,8 @@ export function rwyPlan(ad, { ofpRwy = null, wxText = '', cat = [], lines = [], 
   const tl = hwR != null && hwR < -1 ? Math.round(-hwR) : null;
   const len = lenFt ? Math.round(lenFt * 0.3048 / 10) * 10 : null;
   const xw = w && w.dir != null && hdgR != null ? Math.round(Math.abs((w.gust || w.kt) * Math.sin(((w.dir - hdgR) * Math.PI) / 180))) : null;
-  return { lens, rwy, xw, src: ofpRwy && closed.has(ofpRwy) && src !== 'orly' ? 'notam' : src, ofpClosed: ofpRwy && closed.has(ofpRwy) && src !== 'orly' ? ofpRwy : null, len, tl, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
+  const worst = worstXw(wxText, hdgR);
+  return { lens, rwy, xw, worst, src: ofpRwy && closed.has(ofpRwy) && src !== 'orly' ? 'notam' : src, ofpClosed: ofpRwy && closed.has(ofpRwy) && src !== 'orly' ? ofpRwy : null, len, tl, wind: wind !== rwy ? wind : null, windTxt: w ? (w.dir == null ? 'VRB' : String(w.dir).padStart(3, '0')) + '/' + w.kt + (w.gust ? 'G' + w.gust : '') : null, apch, minima };
 }
 
 // ---------------------------------------------------------------- ATIS collé (prioritaire sur la piste calculée)

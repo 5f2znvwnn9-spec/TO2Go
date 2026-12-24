@@ -1,20 +1,20 @@
-import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.12';
-import * as thumbs from './thumbs.js?v=0.12.12';
-import * as db from './db.js?v=0.12.12';
-import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.12.12';
-import { isAvioBook } from './aviobook.js?v=0.12.12';
-import { buildPreparation } from './prep.js?v=0.12.12';
-import { renderPrep } from './render.js?v=0.12.12';
-import { openInflight } from './inflight.js?v=0.12.12';
-import * as drive from './drive.js?v=0.12.12';
-import * as sync from './sync.js?v=0.12.12';
-import { openViewer } from './viewer.js?v=0.12.12';
-import * as opslib from './opslib.js?v=0.12.12';
-import { openTools } from './tools.js?v=0.12.12';
+import * as pdfjs from './vendor/pdf.min.mjs?v=0.12.13';
+import * as thumbs from './thumbs.js?v=0.12.13';
+import * as db from './db.js?v=0.12.13';
+import { buildBriefing, fmtZ, AIRPORT_NAMES } from './briefing.js?v=0.12.13';
+import { isAvioBook } from './aviobook.js?v=0.12.13';
+import { buildPreparation } from './prep.js?v=0.12.13';
+import { renderPrep } from './render.js?v=0.12.13';
+import { openInflight } from './inflight.js?v=0.12.13';
+import * as drive from './drive.js?v=0.12.13';
+import * as sync from './sync.js?v=0.12.13';
+import { openViewer } from './viewer.js?v=0.12.13';
+import * as opslib from './opslib.js?v=0.12.13';
+import { openTools } from './tools.js?v=0.12.13';
 const fmtTs = (ts) => (ts == null ? '—' : new Date(ts).toISOString().slice(11, 16));
 const adName = (c) => (AIRPORT_NAMES[c] ? `${c} ${AIRPORT_NAMES[c]}` : c);
 
-export const APP_VERSION = '0.12.12';
+export const APP_VERSION = '0.12.13';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs?v=' + APP_VERSION;
 
 const $ = (s) => document.querySelector(s);
@@ -225,8 +225,11 @@ async function analyse() {
   try {
     const dossiers = loaded;
     const ap = await fetch('data/ap.json').then((r) => r.json()).catch(() => null);
+    // Approches AFC (feuille PPV du Drive) : rafraîchies si Google est déjà connecté, 6 s au plus, sinon la copie de l'appareil.
+    if (navigator.onLine && drive.isConnected()) await Promise.race([sync.syncAfc().catch(() => {}), new Promise((r) => setTimeout(r, 6000))]);
+    const afc = await db.kvGet('afc').catch(() => null);
     const b = dossiers.every((d) => isAvioBook(d.pages.join('\n')))
-      ? buildPreparation(dossiers, { ...commuteOpts(), ap })
+      ? buildPreparation(dossiers, { ...commuteOpts(), ap, afc })
       : buildBriefing(dossiers.flatMap((d) => d.pages), dossiers.map((f) => f.fileName).join(' + '));
     if (!b) throw new Error('Aucun vol reconnu dans ce dossier.');
     b.sigwx = Object.fromEntries(loaded.map((d) => [/\b(TO\d{3,4}[A-Z]?)\s+>>/.exec(d.pages.slice(0, 3).join('\n'))?.[1], d.sigwx || []]).filter(([k, v]) => k && v.length));

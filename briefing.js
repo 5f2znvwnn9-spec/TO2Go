@@ -4,7 +4,7 @@
 // Tout est calculé sur l'appareil, par heuristiques. Les formats exacts de l'OFP
 // AvioBook sont à calibrer sur de vrais dossiers.
 
-import * as AB from './aviobook.js?v=0.12.12';
+import * as AB from './aviobook.js?v=0.12.13';
 
 const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
 const ICAO_RE = '(?:L[A-Z]{3}|E[A-Z]{3}|G[A-Z]{3}|D[A-Z]{3}|H[A-Z]{3}|O[A-Z]{3}|B[A-Z]{3})';
@@ -141,14 +141,17 @@ const cat = (x) => (/KT$|^VRB/.test(x) ? 'wind' : /^\d{4}$|^CAVOK$/.test(x) ? 'v
 export function tafWindow(taf, t0, t1) {
   if (!taf) return [];
   const groups = parseTaf(taf).filter((g) => g.from < t1 && (g.persistTo ?? g.to) > t0).map((g) => ({ ...g, wx: [...g.wx] }));
-  // Un BECMG terminé avant la fenêtre remplace les éléments correspondants du groupe de base.
-  const base = groups.find((g) => g.kind === 'BASE');
-  if (base) for (const g of groups) if (g.kind === 'BECMG' && g.to <= t0) {
+  // Un BECMG terminé (ou un FM commencé) avant la fenêtre remplace les éléments correspondants de tout ce qui précède :
+  // groupe de base, mais aussi BECMG / FM antérieurs (sinon leurs vieilles rafales restaient comptées).
+  const lasting = groups.filter((g) => /^(BASE|BECMG|FM)$/.test(g.kind));
+  lasting.forEach((g, i) => {
+    if (!(g.kind === 'BECMG' && g.to <= t0) && !(g.kind === 'FM' && g.from <= t0)) return;
     const cats = new Set(g.wx.map(cat));
     if (g.wx.includes('NSW')) cats.add('wx');
-    base.wx = base.wx.filter((x) => !cats.has(cat(x)) || cat(x) === 'other');
-  }
-  return groups;
+    if (g.wx.includes('CAVOK')) { cats.add('cloud'); cats.add('wx'); }
+    for (const p of lasting.slice(0, i)) p.wx = g.kind === 'FM' ? [] : p.wx.filter((x) => !cats.has(cat(x)) || cat(x) === 'other');
+  });
+  return groups.filter((g) => g.kind === 'BASE' || g.wx.length);
 }
 
 const HAZARDS = [

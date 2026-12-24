@@ -4,8 +4,17 @@
 //   Fiche info   <- « 04 Fiches »
 // Seuls les fichiers nouveaux ou modifiés sur le Drive sont téléchargés ; un fichier supprimé du Drive
 // est retiré de l'appareil (uniquement ceux venus de la synchro, jamais les imports manuels).
-import * as drive from './drive.js?v=0.12.12';
-import * as db from './db.js?v=0.12.12';
+import * as drive from './drive.js?v=0.12.13';
+import * as db from './db.js?v=0.12.13';
+import { parseAfc } from './rwy.js?v=0.12.13';
+
+// Approches par QFU, relevées dans la feuille du projet PPV : copie sur l'appareil (kv « afc »), lue par l'analyse.
+const AFC_SHEET = 'PPV – Approches AFC des terrains';
+export async function syncAfc() {
+  const csv = await drive.sheetCsv(AFC_SHEET);
+  const afc = csv ? parseAfc(csv) : {};
+  if (Object.keys(afc).length) await db.kvSet('afc', afc);
+}
 
 export const DEFAULT_SETS = {
   mrc: '02 Lido',
@@ -54,6 +63,7 @@ async function run({ onStep, pdfToText, confirmBig, only }) {
   const sets = syncSets();
   const rep = { added: 0, updated: 0, removed: 0, mrc: 0, skipped: 0, errors: [] };
   const trees = new Map();
+  try { await syncAfc(); } catch (err) { rep.errors.push(`Approches AFC : ${err.message}`); }
   const tree = async (name) => {
     if (!trees.has(name)) {
       onStep(`Lecture du dossier « ${name} »…`);
