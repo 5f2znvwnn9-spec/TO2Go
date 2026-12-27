@@ -1,12 +1,12 @@
 // Synchronisation Google Drive -> appareil (copie hors ligne, mise à jour incrémentale).
-//   MRC          <- « 02 Lido » : cartes « OACI MRC » / « OACI STAR » (image) + « … - calage.json »
+//   MRC          <- « 02 Lido » : cartes « OACI_MRC » / « OACI_STAR » (image) + « OACI_MRC_calage.json »
 //   Bibliothèque <- « 00 Manex TO », « 01 DocuNet » (espace Docunet), « 02 Lido » (espace Lido, fiches AOI…)
 //   Fiche info   <- « 04 Fiches »
 // Seuls les fichiers nouveaux ou modifiés sur le Drive sont téléchargés ; un fichier supprimé du Drive
 // est retiré de l'appareil (uniquement ceux venus de la synchro, jamais les imports manuels).
-import * as drive from './drive.js?v=0.12.15';
-import * as db from './db.js?v=0.12.15';
-import { parseAfc } from './rwy.js?v=0.12.15';
+import * as drive from './drive.js?v=0.12.16';
+import * as db from './db.js?v=0.12.16';
+import { parseAfc } from './rwy.js?v=0.12.16';
 
 // Approches par QFU, relevées dans la feuille du projet PPV : copie sur l'appareil (kv « afc »), lue par l'analyse.
 const AFC_SHEET = 'PPV – Approches AFC des terrains';
@@ -32,7 +32,19 @@ const names = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Bool
 
 const KEEP = /^(application\/pdf|image\/|text\/plain|text\/html|application\/vnd\.google-apps\.(document|spreadsheet|presentation))/;
 const isCalage = (f) => /calage\.json$/i.test(f.name) || f.mimeType === 'application/json';
-const chartKey = (name) => { const m = /^([A-Z]{4})[\s_-]+(MRC|STAR)\b(.*?)(?:\.[a-z0-9]+)?$/i.exec(name.trim()); return m ? { icao: m[1].toUpperCase(), type: m[2].toUpperCase(), base: name.replace(/\.[a-z0-9]+$/i, '').trim() } : null; };
+const chartKey = (name) => { const m = /^([A-Z]{4}|ALPES)[\s_-]+(MRC|STAR)\b(.*?)(?:\.[a-z0-9]+)?$/i.exec(name.trim()); return m ? { icao: m[1].toUpperCase(), type: m[2].toUpperCase(), base: name.replace(/\.[a-z0-9]+$/i, '').trim() } : null; };
+
+// « LFPO_MRC_calage.json » ou « LFPO MRC - calage.json » -> « LFPO_MRC » / « LFPO MRC ».
+const calBase = (name) => name.replace(/[\s_-]*calage\.json$/i, '').replace(/\.json$/i, '').trim().toUpperCase();
+// Calages possibles pour une carte : même nom, dans son dossier ou un dossier parent, du plus proche au plus lointain.
+// Un même terrain peut avoir plusieurs captures (une par dossier « Lido JJMMMAAAA ») : on ne mélange pas leurs calages.
+export function calagesFor(f, cals) {
+  const base = chartKey(f.name).base.toUpperCase(), dir = f.path || [];
+  return cals.filter((j) => calBase(j.name) === base && (j.path || []).length <= dir.length && (j.path || []).every((s, i) => s === dir[i]))
+    .sort((a, b) => (b.path || []).length - (a.path || []).length);
+}
+// Le calage ne vaut que pour le même cadrage : même rapport largeur / hauteur (à 0,2 % près), quelle que soit la taille.
+export const sameFrame = (data, w, h) => !data?.w || !data?.h || (h > 0 && Math.abs((w / data.w) / (h / data.h) - 1) < 0.002);
 
 // --- Base de l'appli MRC (même origine) : IndexedDB « gpscarte », magasin « charts ».
 function mrcDb() {
@@ -135,26 +147,34 @@ const docId = (w) => `s-${w.kind === 'fiche' ? 'f' : w.source[0]}-${w.f.id}`;
 
 async function syncMrc(files, onStep, rep) {
   const charts = files.filter((f) => /^image\//.test(f.mimeType) && chartKey(f.name));
-  const cal = new Map(files.filter(isCalage).map((f) => [f.name.replace(/\s*-\s*calage\.json$/i, '').replace(/\.json$/i, '').trim().toUpperCase(), f]));
+  const cals = files.filter(isCalage);
   const d = await mrcDb();
   const all = await tx(d, 'readonly', (s) => s.getAll());
   const mine = new Map(all.filter((c) => c.syncId).map((c) => [c.syncId, c]));
   let n = 0;
-  const stamp = (f, j) => `${f.modified}|${j?.modified || ''}`;
+  const stamp = (f, js) => `${f.modified}|${js.map((j) => `${j.id}:${j.modified}`).join(',')}`;
   const mrcs = charts.filter((f) => chartKey(f.name).type === 'MRC'), stars = charts.filter((f) => chartKey(f.name).type === 'STAR');
-  const loadCal = async (f) => { const j = cal.get(chartKey(f.name).base.toUpperCase()); if (!j) return { j: null, data: null }; try { return { j, data: JSON.parse(await (await drive.getBlob(j)).text()) }; } catch { return { j, data: null }; } };
+  const loadCal = async (js, w, h) => {
+    for (const j of js) {
+      const data = JSON.parse(await (await drive.getBlob(j)).text());
+      if (sameFrame(data, w, h)) return data;
+    }
+    return null;
+  };
   const ptsFor = (data, w, h) => (data?.points || data?.pts || []).map((p) => ({ label: p.label, lat: +p.lat, lon: +p.lon, px: +p.px * (data.w ? w / data.w : 1), py: +p.py * (data.h ? h / data.h : 1) })).filter((p) => isFinite(p.lat) && isFinite(p.px));
+  // Sans calage sur le Drive, un calage fait à la main sur l'appareil est conservé.
+  const ptsOf = (data, w, h, old) => (!data && old?.w === w && old?.h === h && old.pts) || ptsFor(data, w, h);
   const keep = new Set();
   for (const f of mrcs) {
     const k = chartKey(f.name); keep.add('mrc:' + f.id);
     const old = mine.get('mrc:' + f.id);
-    const j = cal.get(k.base.toUpperCase());
-    if (old && old.syncStamp === stamp(f, j)) continue;
+    const js = calagesFor(f, cals);
+    if (old && old.syncStamp === stamp(f, js)) continue;
     onStep(`MRC · ${k.base}`);
     try {
       const blob = await drive.getBlob(f); const { w, h } = await imgSize(blob);
-      const { data } = await loadCal(f);
-      const c = { ...(old || {}), id: old?.id || 'g' + f.id, syncId: 'mrc:' + f.id, syncStamp: stamp(f, j), name: data?.carte || data?.name || k.base, blob, w, h, pts: ptsFor(data, w, h), created: old?.created || Date.parse(f.modified) || Date.now(), preset: !!data };
+      const data = await loadCal(js, w, h);
+      const c = { ...(old || {}), id: old?.id || 'g' + f.id, syncId: 'mrc:' + f.id, syncStamp: stamp(f, js), name: data?.carte || data?.name || k.base, blob, w, h, pts: ptsOf(data, w, h, old), created: old?.created || Date.parse(f.modified) || Date.now(), preset: !!data };
       await tx(d, 'readwrite', (s) => s.put(c)); n++;
     } catch (err) { rep.errors.push(`MRC ${f.name} : ${err.message}`); }
   }
@@ -165,14 +185,14 @@ async function syncMrc(files, onStep, rep) {
     const host = now.find((c) => c.syncId?.startsWith('mrc:') && String(c.name).toUpperCase().startsWith(k.icao))
       || now.find((c) => String(c.name).toUpperCase().startsWith(k.icao));
     if (!host) { rep.skipped++; continue; }
-    const j = cal.get(k.base.toUpperCase());
+    const js = calagesFor(f, cals);
     const prev = (host.stars || []).find((s) => s.syncId === 'star:' + f.id);
-    if (prev && prev.syncStamp === stamp(f, j)) continue;
+    if (prev && prev.syncStamp === stamp(f, js)) continue;
     onStep(`STAR · ${k.base}`);
     try {
       const blob = await drive.getBlob(f); const { w, h } = await imgSize(blob);
-      const { data } = await loadCal(f);
-      const s = { ...(prev || {}), id: prev?.id || 's' + f.id, syncId: 'star:' + f.id, syncStamp: stamp(f, j), name: data?.carte || data?.name || k.base, blob, w, h, pts: ptsFor(data, w, h), er: prev?.er || [] };
+      const data = await loadCal(js, w, h);
+      const s = { ...(prev || {}), id: prev?.id || 's' + f.id, syncId: 'star:' + f.id, syncStamp: stamp(f, js), name: data?.carte || data?.name || k.base, blob, w, h, pts: ptsOf(data, w, h, prev), er: prev?.er || [] };
       host.stars = [s, ...(host.stars || []).filter((x) => x.syncId !== s.syncId)];
       await tx(d, 'readwrite', (st) => st.put(host)); n++;
     } catch (err) { rep.errors.push(`STAR ${f.name} : ${err.message}`); }
