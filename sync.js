@@ -4,9 +4,9 @@
 //   Fiche info   <- « 04 Fiches »
 // Seuls les fichiers nouveaux ou modifiés sur le Drive sont téléchargés ; un fichier supprimé du Drive
 // est retiré de l'appareil (uniquement ceux venus de la synchro, jamais les imports manuels).
-import * as drive from './drive.js?v=0.12.17';
-import * as db from './db.js?v=0.12.17';
-import { parseAfc } from './rwy.js?v=0.12.17';
+import * as drive from './drive.js?v=0.12.18';
+import * as db from './db.js?v=0.12.18';
+import { parseAfc } from './rwy.js?v=0.12.18';
 
 // Approches par QFU, relevées dans la feuille du projet PPV : copie sur l'appareil (kv « afc »), lue par l'analyse.
 const AFC_SHEET = 'PPV – Approches AFC des terrains';
@@ -32,7 +32,7 @@ const names = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Bool
 
 const KEEP = /^(application\/pdf|image\/|text\/plain|text\/html|application\/vnd\.google-apps\.(document|spreadsheet|presentation))/;
 const isCalage = (f) => /calage\.json$/i.test(f.name) || f.mimeType === 'application/json';
-const chartKey = (name) => { const m = /^([A-Z]{4}|ALPES)[\s_-]+(MRC|STAR)\b(.*?)(?:\.[a-z0-9]+)?$/i.exec(name.trim()); return m ? { icao: m[1].toUpperCase(), type: m[2].toUpperCase(), base: name.replace(/\.[a-z0-9]+$/i, '').trim() } : null; };
+const chartKey = (name) => { const m = /^([A-Z]{4}|ALPES)[\s_-]+(MRC|STAR)(?![a-z0-9])(.*?)(?:\.[a-z0-9]+)?$/i.exec(name.trim()); return m ? { icao: m[1].toUpperCase(), type: m[2].toUpperCase(), base: name.replace(/\.[a-z0-9]+$/i, '').trim() } : null; };
 
 // « LFPO_MRC_calage.json » ou « LFPO MRC - calage.json » -> « LFPO_MRC » / « LFPO MRC ».
 const calBase = (name) => name.replace(/[\s_-]*calage\.json$/i, '').replace(/\.json$/i, '').trim().toUpperCase();
